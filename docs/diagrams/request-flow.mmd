@@ -1,0 +1,8 @@
+flowchart LR
+  User["User browser/client"] -->|HTTP| Frontend["frontend (nginx)"]
+  Frontend -->|/api| API["api (fastify)"]
+  Frontend -->|/auth| Backend["backend (auth)"]
+  API -->|read/write| DB[("postgres")]
+  API -->|cache + rate-limit| Redis[("redis")]
+  Backend -->|read/write| DB
+  style DB fill:#f9f,stroke:#333,stroke-width:2px

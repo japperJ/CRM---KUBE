@@ -1,0 +1,6 @@
+flowchart LR
+  API["api (fastify)"] -->|create event| DB[("postgres")]
+  API -->|enqueue job| Queue["bullmq (redis)"]
+  Queue -->|worker picks job| Worker["worker"]
+  Worker -->|deliver webhook / retry| External["external endpoint"]
+  Worker -->|log status| DB

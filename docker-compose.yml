@@ -1,0 +1,174 @@
+version: '3.8'
+
+# =============================================================================
+# Docker Compose Configuration
+# =============================================================================
+#
+# SECURITY WARNING: Do not commit .env file with real secrets!
+#
+# Setup:
+# 1. Copy .env.example to .env:  cp .env.example .env
+# 2. Fill in secure values in .env
+# 3. For PostgreSQL password, also update POSTGRES_PASSWORD below or in .env
+#    and ensure it matches the password in DATABASE_URL
+#
+# Generate secure secrets:
+#   openssl rand -base64 32
+#
+# =============================================================================
+
+services:
+  db:
+    image: postgres:15.8-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      # SECURITY: Change this in production! Use .env file or Docker secrets
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./db/postgresql-conf/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+      - db-backups:/backups
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    command: postgres -c config_file=/etc/postgresql/postgresql.conf
+
+  backup:
+    image: postgres:15.8-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      DB_HOST: db
+      BACKUP_DIR: /backups
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER}
+      PGDATABASE: ${POSTGRES_DB}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - db-backups:/backups
+      - ./db/backup:/scripts:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: |
+      sh -c '
+        echo "Installing cron..."
+        apk add --no-cache dcron
+        echo "0 2 * * * /scripts/backup.sh >> /var/log/backup.log 2>&1" | crontab -
+        echo "Starting cron daemon..."
+        crond -f -l 2
+      '
+
+  redis:
+    build:
+      context: ./docker/redis-alpine
+      dockerfile: Dockerfile
+    image: ohmy/redis:8-alpine-patched
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    ports:
+      - "6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file:
+      - .env
+    environment:
+      # Override DATABASE_URL for Docker network connectivity
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      REDIS_URL: redis://redis:6379
+      PORT: 3000
+      # Connection pooling settings
+      DB_POOL_MIN: ${DB_POOL_MIN:-2}
+      DB_POOL_MAX: ${DB_POOL_MAX:-20}
+    ports:
+      - "3001:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"require('http').get('http://127.0.0.1:3000/healthz', res=>{process.exit(res.statusCode===200?0:1)}).on('error', ()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    env_file:
+      - .env
+    environment:
+      # Override DATABASE_URL for Docker network connectivity
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      REDIS_URL: redis://redis:6379
+      # Connection pooling settings
+      DB_POOL_MIN: ${DB_POOL_MIN:-2}
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    env_file:
+      - .env
+    environment:
+      PORT: 4000
+      # Override DATABASE_URL for Docker network connectivity
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      # Connection pooling settings
+      DB_POOL_MIN: ${DB_POOL_MIN:-2}
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+      # Temporarily increase rate limit for debugging 429s
+      RATE_LIMIT_MAX: 1000
+    ports:
+      - "4001:4000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"require('http').get('http://127.0.0.1:4000/healthz', res=>{process.exit(res.statusCode===200?0:1)}).on('error', ()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "8080:80"
+    depends_on:
+      api:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+
+volumes:
+  db-data:
+  db-backups:
+  redis-data:

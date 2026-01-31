@@ -1,0 +1,68 @@
+# Multi-stage build for worker service
+# Optimized for security, size, and build performance
+
+# =============================================================================
+# STAGE 1: Dependencies
+# =============================================================================
+FROM node:18-bullseye-slim AS dependencies
+
+WORKDIR /app
+
+# Security: Update system packages
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
+
+# Copy package files
+COPY package*.json ./
+
+# Install dependencies (production + dev for build)
+RUN npm ci --silent
+
+# =============================================================================
+# STAGE 2: Builder
+# =============================================================================
+FROM node:18-bullseye-slim AS builder
+
+WORKDIR /app
+
+# Copy dependencies
+COPY --from=dependencies /app/node_modules ./node_modules
+
+# Copy source code
+COPY . .
+
+# Generate Prisma client
+RUN npx prisma generate
+
+# Build TypeScript (fail on error - no silent suppression)
+RUN npm run build
+
+# =============================================================================
+# STAGE 3: Runner (Production)
+# =============================================================================
+FROM node:18-bullseye-slim AS runner
+
+WORKDIR /app
+
+# Security: Create non-root user
+RUN groupadd -r worker && useradd -r -g worker worker
+
+# Security: Update system packages
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
+
+# Set production environment
+ENV NODE_ENV=production
+
+# Copy only necessary files from builder
+COPY --from=builder --chown=worker:worker /app/dist ./dist
+COPY --from=builder --chown=worker:worker /app/node_modules ./node_modules
+COPY --from=builder --chown=worker:worker /app/prisma ./prisma
+COPY --chown=worker:worker package.json ./
+
+# Security: Switch to non-root user
+USER worker
+
+# Health check (workers need a different health check - check if process is running)
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+  CMD pgrep -f "node dist/worker/index.js" || exit 1
+
+CMD ["node", "dist/worker/index.js"]

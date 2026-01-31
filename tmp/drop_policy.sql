@@ -1,0 +1,1 @@
+DROP POLICY activity_org_isolation ON "Activity";

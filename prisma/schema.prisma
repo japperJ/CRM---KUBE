@@ -1,0 +1,342 @@
+// prisma/schema.prisma
+generator client {
+  provider = "prisma-client-js"
+  // Include the binary targets for both runtime variants used in our builds and images.
+  // Generated clients will include engine binaries for these platforms.
+  binaryTargets = ["native", "debian-openssl-1.1.x", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Organization {
+  id            String    @id @default(uuid())
+  name          String
+  createdAt     DateTime  @default(now())
+  users         User[]
+  contacts      Contact[]
+  companies     Company[]
+  apiKeys       APIKey[]
+  webhooks      WebhookSubscription[]
+  leads         Lead[]
+  opportunities Opportunity[]
+  activities    Activity[]
+  notes         Note[]
+
+  @@index([name])
+}
+
+model User {
+  id             String       @id @default(uuid())
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  organizationId String
+  email          String
+  phone          String?
+  name           String?
+  role           String       @default("user")
+  hashedPassword String?
+  createdAt      DateTime     @default(now())
+
+  // reverse relations
+  activities     Activity[]   // activities performed/assigned to this user
+  opportunities  Opportunity[] // opportunities owned/assigned to this user
+
+  @@index([organizationId])
+  @@unique([organizationId, email])
+}
+
+model APIKey {
+  id             String       @id @default(uuid())
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  organizationId String
+  name           String
+  hashedSecret   String
+  last4          String
+  prefix         String
+  scopes         String[]     // e.g. ["lookup:read","events:write"]
+  createdAt      DateTime     @default(now())
+  revoked        Boolean      @default(false)
+
+  @@index([organizationId])
+  @@index([prefix])
+}
+
+model Company {
+  id             String         @id @default(uuid())
+  organization   Organization   @relation(fields: [organizationId], references: [id])
+  organizationId String
+  name           String
+  website        String?
+  address        String?
+  contacts       Contact[]
+  opportunities  Opportunity[]
+  notes          Note[]
+  emails         CompanyEmail[]
+  phones         CompanyPhone[]
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  deletedAt      DateTime?
+
+  @@index([organizationId, name])
+  @@index([organizationId, deletedAt])
+}
+
+model CompanyEmail {
+  id             String   @id @default(uuid())
+  company        Company  @relation(fields: [companyId], references: [id])
+  companyId      String
+  organizationId String
+  email          String
+  verified       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  @@index([email])
+  @@unique([organizationId, email])
+}
+
+model CompanyPhone {
+  id             String   @id @default(uuid())
+  company        Company  @relation(fields: [companyId], references: [id])
+  companyId      String
+  organizationId String
+  number         String
+  normalized     String?
+  digitsOnly     String
+  type           String?
+  verified       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  @@index([normalized])
+  @@index([digitsOnly])
+  @@index([organizationId, normalized])
+}
+
+model Contact {
+  id             String        @id @default(uuid())
+  organization   Organization  @relation(fields: [organizationId], references: [id])
+  organizationId String
+  firstName      String
+  lastName       String
+  company        Company?      @relation(fields: [companyId], references: [id])
+  companyId      String?
+  linkedin       String?
+  emails         Email[]
+  phones         PhoneNumber[]
+  leads          Lead[]
+  activities     Activity[]
+  notes          Note[]
+  opportunities  Opportunity[]
+  metadata       Json?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  deletedAt      DateTime?
+
+  @@index([organizationId])
+  @@index([organizationId, deletedAt])
+}
+
+model PhoneNumber {
+  id             String    @id @default(uuid())
+  contact        Contact   @relation(fields: [contactId], references: [id])
+  contactId      String
+  organizationId String
+  number         String
+  normalized     String?
+  digitsOnly     String
+  type           String?
+  verified       Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+
+  @@index([normalized])
+  @@index([digitsOnly])
+  @@index([organizationId, normalized])
+}
+
+model Email {
+  id             String   @id @default(uuid())
+  contact        Contact  @relation(fields: [contactId], references: [id])
+  contactId      String
+  organizationId String
+  email          String
+  verified       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  @@index([email])
+  @@unique([organizationId, email])
+}
+
+model IncomingCallEvent {
+  id               String   @id @default(uuid())
+  organizationId   String
+  source           String?
+  callId           String?
+  fromNumber       String
+  normalizedNumber String?
+  digitsOnly       String
+  matchedContactId String?
+  matchedCompanyId String?
+  status           String   @default("received")
+  metadata         Json?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([organizationId, normalizedNumber])
+  @@index([organizationId, digitsOnly])
+}
+
+model WebhookSubscription {
+  id             String   @id @default(uuid())
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  organizationId String
+  url            String
+  events         String[]
+  active         Boolean  @default(true)
+  secretHash     String
+  secretEncrypted String?
+  secretLast4    String?
+  createdAt      DateTime @default(now())
+  lastTestedAt   DateTime?
+
+  @@index([organizationId])
+}
+
+model WebhookEvent {
+  id             String   @id @default(uuid())
+  subscriptionId String?
+  organizationId String
+  eventType      String
+  payload        Json
+  status         String   @default("pending")
+  attempts       Int      @default(0)
+  lastAttemptAt  DateTime?
+  createdAt      DateTime @default(now())
+
+  // deliveries: back-relation for WebhookDeliveryLog.webhookEvent
+  deliveries     WebhookDeliveryLog[]
+
+  @@index([organizationId, eventType])
+  @@index([subscriptionId])
+}
+
+model WebhookDeliveryLog {
+  id               String   @id @default(uuid())
+  organizationId   String
+  webhookEventId   String
+  webhookEvent     WebhookEvent @relation(fields: [webhookEventId], references: [id])
+  attemptAt        DateTime @default(now())
+  statusCode       Int?
+  responseBody     String?
+  errorMessage     String?
+
+  @@index([organizationId])
+  @@index([webhookEventId])
+}
+
+model Lead {
+  id             String       @id @default(uuid())
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  organizationId String
+  contact        Contact?     @relation(fields: [contactId], references: [id])
+  contactId      String?
+  source         String?
+  status         String       @default("new")
+  title          String?
+  activities     Activity[]
+  notes          Note[]
+  metadata       Json?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  deletedAt      DateTime?
+
+  @@index([organizationId])
+  @@index([organizationId, status])
+  @@index([organizationId, deletedAt])
+}
+
+model Opportunity {
+  id             String       @id @default(uuid())
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  organizationId String
+  account        Company      @relation(fields: [accountId], references: [id])
+  accountId      String
+  name           String
+  description    String?      @db.Text
+  stage          String       @default("prospecting")
+  value          Decimal?     @db.Decimal(12, 2)
+  probability    Int?
+  closeDate      DateTime?
+  activities     Activity[]
+  notes          Note[]
+  metadata       Json?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  deletedAt      DateTime?
+
+  // new optional relations
+  contact        Contact?     @relation(fields: [contactId], references: [id])
+  contactId      String?
+
+  owner          User?        @relation(fields: [ownerId], references: [id])
+  ownerId        String?
+
+  @@index([organizationId])
+  @@index([organizationId, stage])
+  @@index([organizationId, deletedAt])
+  @@index([contactId])
+  @@index([ownerId])
+}
+
+model Activity {
+  id             String       @id @default(uuid())
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  organizationId String
+  type           String
+  subject        String?
+  description    String?
+  contact        Contact?     @relation(fields: [contactId], references: [id])
+  contactId      String?
+  lead           Lead?        @relation(fields: [leadId], references: [id])
+  leadId         String?
+  opportunity    Opportunity? @relation(fields: [opportunityId], references: [id])
+  opportunityId  String?
+  // new optional relation: who performed the activity / owner
+  user           User?        @relation(fields: [userId], references: [id])
+  userId         String?
+  dueDate        DateTime?
+  completedAt    DateTime?
+  metadata       Json?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([organizationId])
+  @@index([organizationId, type])
+  @@index([contactId])
+  @@index([leadId])
+  @@index([opportunityId])
+  @@index([userId])
+}
+
+model Note {
+  id             String       @id @default(uuid())
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  organizationId String
+  content        String       @db.Text
+  contact        Contact?     @relation(fields: [contactId], references: [id])
+  contactId      String?
+  account        Company?     @relation(fields: [accountId], references: [id])
+  accountId      String?
+  lead           Lead?        @relation(fields: [leadId], references: [id])
+  leadId         String?
+  opportunity    Opportunity? @relation(fields: [opportunityId], references: [id])
+  opportunityId  String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([organizationId])
+  @@index([contactId])
+  @@index([accountId])
+  @@index([leadId])
+  @@index([opportunityId])
+}

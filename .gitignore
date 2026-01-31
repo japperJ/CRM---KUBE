@@ -1,0 +1,45 @@
+# Environment files (NEVER commit secrets!)
+.env
+.env.local
+.env.*.local
+
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+.next/
+build/
+coverage/
+
+# Archives
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+*.7z
+*.gz
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+/.idea
+/.vscode
+*.swp
+*.swo
+
+# Prisma
+prisma/*.db
+prisma/migrations/*/migration_lock.toml
+
+# Testing
+*.test.log
+
