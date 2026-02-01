@@ -1,7 +1,7 @@
 import { apiClient } from './client';
 import axios from 'axios';
 
-const AUTH_BASE_URL = 'http://localhost:4001';
+const AUTH_BASE_URL = import.meta.env.VITE_AUTH_URL || '/auth';
 
 const authClient = axios.create({
   baseURL: AUTH_BASE_URL,

@@ -23,6 +23,7 @@ COPY . .
 
 # Build-time environment variables
 ENV VITE_API_URL=/api
+ENV VITE_AUTH_URL=/auth
 ENV NODE_ENV=production
 
 # Build the React app
