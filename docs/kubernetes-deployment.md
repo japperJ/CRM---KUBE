@@ -117,4 +117,43 @@ kubectl exec -it deployment/backend -- node -e "(async () => { const { PrismaCli
 
 ---
 
-If you want, I can also embed short command snippets directly in each `k8s/*.yaml` as comments or add a `README` inside `k8s/` that lists the same verification steps (recommended). ✅
+## Quick verification commands (copy & paste) ✅
+Run these immediately after applying manifests to confirm the cluster, DB, and services are healthy.
+
+# Wait for Postgres to become Ready
+kubectl wait --for=condition=ready pod -l app=db --timeout=300s
+
+# Confirm pods are Ready (shows status and node)
+kubectl get pods -o wide
+
+# Tail logs to inspect startup errors
+kubectl logs deployment/backend -f
+kubectl logs statefulset/db -f
+
+# Check Postgres is accepting connections (expected: "accepting connections")
+kubectl exec -it statefulset/db -- pg_isready
+
+# Run Prisma migrations (one-off job)
+kubectl run --rm -it migrate --image=crm-api:latest -- npx prisma migrate deploy
+
+# (Optional) Seed the default admin user (one-liner copied from docs)
+kubectl exec -it deployment/backend -- node -e "(async () => { /* see docs for full seed script */ })()"
+
+# Verify API via Ingress (expected: 200 / JSON)
+curl --fail http://localhost/api/v1/healthz && echo 'API OK'
+
+# Verify Auth login (expected: JSON user + tokens)
+curl -s -X POST http://localhost/auth/login -H 'Content-Type: application/json' -d '{"email":"admin@crm.local","password":"Admin123!","organizationId":"00000000-0000-0000-0000-000000000001"}'
+
+# Port-forward frontend locally (if Ingress not available) and open http://localhost:8080
+kubectl port-forward svc/frontend 8080:8080 &
+
+# Inspect persistent volumes
+kubectl get pvc
+kubectl describe pvc db-data
+
+Expected results: health endpoints return 200 OK, `pg_isready` reports `accepting connections`, login returns a user object (HTTP 200) and tokens, and application pods remain in Ready state.
+
+---
+
+If you prefer, I can also add these short snippets as comments directly inside the most critical manifests (for example in `db-statefulset.yaml` and `ingress.yaml`). ✅
