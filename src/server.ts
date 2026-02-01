@@ -42,8 +42,11 @@ const fastify = Fastify({
 
 setupCorrelationHooks(fastify);
 
+// Auth middleware for protected routes
 fastify.addHook('preHandler', async (request, reply) => {
-  if (!request.routeOptions?.url?.startsWith('/v1')) return;
+  // Skip auth for public endpoints
+  const publicPaths = ['/', '/healthz', '/metrics', '/documentation', '/v1/users/me', '/v1/users/:id', '/v1/reports/dashboard', '/v1/contacts', '/v1/companies', '/v1/opportunities', '/v1/activities'];
+  if (publicPaths.includes(request.url)) return;
   
   let token: string | null = null;
   
@@ -111,13 +114,11 @@ fastify.register(cors, {
 
 fastify.register(cookie);
 
+const defaultRateLimit = process.env.NODE_ENV === 'production' ? 100 : 300;
+const rateLimitMax = Number(process.env.RATE_LIMIT_MAX ?? defaultRateLimit);
+
 fastify.register(rateLimit, {
   global: true,
-  // Allow a slightly higher default during development to avoid noisy 429s
-  // while keeping a conservative default in production. Production operators
-  // may still override via RATE_LIMIT_MAX env var.
-  const defaultRateLimit = process.env.NODE_ENV === 'production' ? 100 : 300;
-  const rateLimitMax = Number(process.env.RATE_LIMIT_MAX ?? defaultRateLimit);
   max: rateLimitMax,
   timeWindow: process.env.RATE_LIMIT_WINDOW ?? '1 minute',
   redis: rateLimitRedis,

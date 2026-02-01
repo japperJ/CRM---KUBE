@@ -25,7 +25,11 @@ const Login: React.FC = () => {
     setLoading(true);
 
     try {
-      await axios.post(`${AUTH_API_URL}/login`, formData, { withCredentials: true });
+      const response = await axios.post(`${AUTH_API_URL}/login`, formData, { withCredentials: true });
+      const { accessToken } = response.data;
+      if (accessToken) {
+        localStorage.setItem('accessToken', accessToken);
+      }
       navigate('/');
     } catch (err: any) {
       setError(err.response?.data?.error || 'Login failed. Please try again.');

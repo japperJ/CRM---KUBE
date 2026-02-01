@@ -8,6 +8,14 @@ export const apiClient = axios.create({
   withCredentials: true,
 });
 
+apiClient.interceptors.request.use((config) => {
+  const token = localStorage.getItem('accessToken');
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
 let isRefreshing = false;
 let refreshSubscribers: ((token: string) => void)[] = [];
 
@@ -27,7 +35,11 @@ async function refreshAccessToken(): Promise<string | null> {
       {},
       { withCredentials: true }
     );
-    return response.data.accessToken || null;
+    const accessToken = response.data.accessToken || null;
+    if (accessToken) {
+      localStorage.setItem('accessToken', accessToken);
+    }
+    return accessToken;
   } catch (error) {
     return null;
   }

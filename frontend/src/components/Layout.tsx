@@ -43,6 +43,7 @@ const Layout: React.FC = () => {
   const handleLogout = () => {
     localStorage.removeItem('token');
     localStorage.removeItem('refreshToken');
+    localStorage.removeItem('accessToken');
     navigate('/login');
   };
 

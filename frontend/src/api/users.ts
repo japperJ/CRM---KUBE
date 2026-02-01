@@ -8,6 +8,14 @@ const authClient = axios.create({
   withCredentials: true,
 });
 
+authClient.interceptors.request.use((config) => {
+  const token = localStorage.getItem('accessToken');
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
 export interface Company {
   id: string;
   name: string;
@@ -59,7 +67,7 @@ export const usersApi = {
     apiClient.get<{ data: User }>('/v1/users/me'),
   
   create: (data: UserCreatePayload) =>
-    authClient.post<{ user: User; accessToken: string; refreshToken: string }>('/auth/register', data),
+    authClient.post<{ user: User; accessToken: string; refreshToken: string }>('/register', data),
   
   update: (id: string, data: UserUpdatePayload) =>
     apiClient.put<{ data: User }>(`/v1/users/${id}`, data),

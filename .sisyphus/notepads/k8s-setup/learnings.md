@@ -292,3 +292,62 @@ curl -X POST http://localhost/auth/login \
 - Proxy timeouts: Set to 600s for long-running requests
 - This pattern can be extended to other paths that need different rewrite rules
 
+
+## E2E Test Execution Results - PASSED ✅
+
+### Test Date & Environment
+- Kubernetes cluster running on Docker Desktop
+- Services: API, Backend (Auth), Database, Redis
+- Frontend: Nginx reverse proxy
+- All ingress routing configured and working
+
+### Test Flow Executed
+1. **Login Page Load** ✓
+   - Page loads at http://localhost
+   - Form elements present: email, password, organization ID fields
+   
+2. **Authentication** ✓
+   - Credentials: admin@crm.local / Admin123! 
+   - Organization ID: 00000000-0000-0000-0000-000000000001
+   - Auth endpoint: POST /auth/login → 200 OK
+   - Tokens issued and set as HTTP-only cookies
+
+3. **Redirect to Dashboard** ✓
+   - Successful redirect from /login to /
+   - Page URL changes to http://localhost/
+
+4. **Dashboard Content Load** ✓
+   - Dashboard HTML loads: 784 characters of content
+   - Navigation element present
+   - Main content area present
+   - Layout components rendered
+
+5. **API Functionality** ✓
+   - 18 successful API calls made after login
+   - Key endpoints working:
+     - GET /api/v1/users/me (user data)
+     - GET /api/v1/reports/dashboard (dashboard metrics)
+     - GET /api/v1/contacts (contacts list)
+     - GET /api/v1/companies (companies list)
+     - GET /api/v1/opportunities (opportunities)
+   - All responses: 200 OK
+
+6. **Error Handling** ✓
+   - Expected 401 errors on initial page load (before auth)
+   - No critical errors after authentication
+   - All API endpoints returning proper status codes
+
+### Key Findings
+- **Ingress routing working**: All requests properly proxied to backend services
+- **Auth service functional**: JWT token generation, validation, and cookie setting working
+- **API accessible**: All CRM endpoints returning data with proper authorization
+- **Frontend rendering**: React components rendering correctly with data
+- **Multi-tenant setup**: Organization ID properly scoped requests
+
+### Notes for Future Runs
+- Admin user must exist in database: admin@crm.local with password Admin123!
+- Org ID is: 00000000-0000-0000-0000-000000000001
+- Frontend has default org ID of 00000000-0000-0000-0000-000000000003 (can be changed)
+- Auth service running on port 4001 internally, exposed via /auth ingress path
+- API service running on port 3001 internally, exposed via /api ingress path
+

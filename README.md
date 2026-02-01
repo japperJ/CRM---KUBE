@@ -72,6 +72,204 @@ docker compose up -d --build
 Open the app:
 - http://localhost:8080
 
+## ☸️ Install & run with Kubernetes (Docker Desktop)
+
+This project is Kubernetes-ready and includes complete manifests for deployment to Docker Desktop's built-in Kubernetes cluster.
+
+### Prerequisites
+
+- **Docker Desktop**: [Install Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows/macOS)
+- **Enable Kubernetes**: In Docker Desktop → Settings → Kubernetes → Enable Kubernetes
+- **kubectl**: Usually bundled with Docker Desktop, or [install separately](https://kubernetes.io/docs/tasks/tools/)
+- **nginx-ingress controller**: Install with Helm (instructions below)
+
+### 1) Enable Kubernetes in Docker Desktop
+
+1. Open Docker Desktop
+2. Go to **Settings** → **Kubernetes**
+3. Check **Enable Kubernetes**
+4. Click **Apply & Restart**
+5. Wait for Kubernetes to start (green indicator in Docker Desktop status bar)
+
+### 2) Install nginx-ingress controller
+
+```bash
+# Install nginx-ingress using kubectl
+kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.8.1/deploy/static/provider/cloud/deploy.yaml
+
+# Wait for ingress controller to be ready
+kubectl wait --namespace ingress-nginx \
+  --for=condition=ready pod \
+  --selector=app.kubernetes.io/component=controller \
+  --timeout=120s
+```
+
+### 3) Build container images
+
+```bash
+# Build API and Worker (single Dockerfile)
+docker build -t crm-api:latest .
+
+# Build Backend (auth service)
+docker build -t crm-backend:latest -f backend/Dockerfile ./backend
+
+# Build Frontend (multi-stage Nginx)
+docker build -t crm-frontend:latest -f frontend/Dockerfile ./frontend
+```
+
+### 4) Apply Kubernetes manifests
+
+Apply the manifests in order (dependencies matter):
+
+```bash
+# 1) Persistent Volumes (required by all stateful services)
+kubectl apply -f k8s/pvcs.yaml
+
+# 2) Secrets & ConfigMaps (required by deployments)
+kubectl apply -f k8s/secret.yaml
+kubectl apply -f k8s/configmap.yaml
+
+# 3) Database & Cache (dependencies for API/Worker)
+kubectl apply -f k8s/db-statefulset.yaml
+kubectl apply -f k8s/redis-deployment.yaml
+kubectl apply -f k8s/services.yaml
+
+# 4) Wait for database readiness (IMPORTANT!)
+kubectl wait --for=condition=ready pod -l app=db --timeout=300s
+
+# 5) Backend services (API, Worker, Auth)
+kubectl apply -f k8s/api-deployment.yaml
+kubectl apply -f k8s/backend-deployment.yaml
+kubectl apply -f k8s/worker-deployment.yaml
+
+# 6) Frontend & Ingress
+kubectl apply -f k8s/frontend-deployment.yaml
+kubectl apply -f k8s/ingress.yaml
+
+# 7) Database backup CronJob (optional)
+kubectl apply -f k8s/backup-cronjob.yaml
+```
+
+Alternatively, apply all at once (less reliable for startup order):
+
+```bash
+kubectl apply -f k8s/
+```
+
+### 5) Wait for pods to be ready
+
+```bash
+# Check pod status
+kubectl get pods -w
+
+# Wait for all pods to be Ready
+kubectl wait --for=condition=ready pod -l app in (api,backend,frontend,db,redis) --timeout=300s
+```
+
+### 6) Create default admin user
+
+Once the backend pod is running, create the default admin:
+
+```bash
+kubectl exec -it deployment/backend -- node -e "(async () => { const { PrismaClient } = await import('@prisma/client'); const bcrypt = (await import('bcryptjs')).default; const prisma = new PrismaClient(); const orgId = '00000000-0000-0000-0000-000000000001'; const email = 'admin@crm.local'; const password = 'Admin123!'; await prisma.organization.upsert({ where: { id: orgId }, update: {}, create: { id: orgId, name: 'Acme Org' } }); const hashedPassword = await bcrypt.hash(password, 10); await prisma.user.upsert({ where: { organizationId_email: { organizationId: orgId, email } }, update: { hashedPassword, role: 'admin', name: 'Admin User' }, create: { organizationId: orgId, email, hashedPassword, role: 'admin', name: 'Admin User' } }); await prisma.$disconnect(); console.log('Seeded admin:', email, 'orgId:', orgId); })().catch((e) => { console.error(e); process.exit(1); });"
+```
+
+### 7) Access the application
+
+Access via localhost (no tunnel needed for Docker Desktop):
+
+- **Frontend**: http://localhost
+- **API health**: http://localhost/api/v1/healthz
+- **API docs**: http://localhost/api/v1/documentation
+
+Login with:
+- Email: `admin@crm.local`
+- Password: `Admin123!`
+- Organization ID: `00000000-0000-0000-0000-000000000001`
+
+#### Alternative: Port Forwarding
+
+Forward directly to services:
+
+```bash
+# Terminal 1: Frontend
+kubectl port-forward svc/frontend 8080:8080
+
+# Terminal 2: API
+kubectl port-forward svc/api 3001:3001
+
+# Terminal 3: Auth Backend
+kubectl port-forward svc/backend 4001:4001
+```
+
+Then access:
+- Frontend: http://localhost:8080
+- API: http://localhost:3001
+- Auth: http://localhost:4001
+
+### Services & ports (Kubernetes)
+
+| Service | ClusterIP | External | Purpose |
+|---|---|---|---|
+| `frontend` | 10.x.x.x:8080 | http://localhost (Ingress) | React app + reverse proxy |
+| `api` | 10.x.x.x:3001 | http://localhost/api (Ingress) | Fastify API (/v1/*) |
+| `backend` | 10.x.x.x:4001 | http://localhost/auth (Ingress) | Auth service (/auth/*) |
+| `db` | None (headless) | Internal only | PostgreSQL |
+| `redis` | 10.x.x.x:6379 | Internal only | Redis cache |
+
+### Debugging
+
+```bash
+# View pod logs
+kubectl logs deployment/api -f
+kubectl logs deployment/backend -f
+kubectl logs deployment/frontend -f
+
+# Describe pod for events/errors
+kubectl describe pod <pod-name>
+
+# Get shell in pod
+kubectl exec -it deployment/api -- sh
+
+# Check service discovery (from within a pod)
+kubectl run -it --rm debug --image=busybox --restart=Never -- nslookup db
+kubectl run -it --rm debug --image=busybox --restart=Never -- nslookup api
+
+# View all resources
+kubectl get all
+kubectl get pvc
+kubectl get configmap
+kubectl get secret
+```
+
+### Cleanup
+
+```bash
+# Remove all application resources
+kubectl delete -f k8s/
+
+# Remove persistent data (WARNING: deletes database!)
+kubectl delete pvc db-data redis-data db-backups
+
+# To disable Kubernetes in Docker Desktop:
+# Docker Desktop → Settings → Kubernetes → Uncheck "Enable Kubernetes"
+```
+
+### Manifest Structure
+
+- **k8s/pvcs.yaml** - PersistentVolumeClaims for db, redis, backups
+- **k8s/secret.yaml** - Kubernetes Secrets (database, JWT, webhook keys)
+- **k8s/configmap.yaml** - ConfigMaps (PostgreSQL config, backup scripts)
+- **k8s/services.yaml** - Service definitions (headless db, etc.)
+- **k8s/db-statefulset.yaml** - PostgreSQL StatefulSet with health checks
+- **k8s/redis-deployment.yaml** - Redis Deployment with persistence
+- **k8s/api-deployment.yaml** - Fastify API Deployment + ClusterIP Service
+- **k8s/backend-deployment.yaml** - Auth backend Deployment + Service
+- **k8s/worker-deployment.yaml** - BullMQ Worker Deployment (init containers for db/redis readiness)
+- **k8s/frontend-deployment.yaml** - React+Nginx Deployment + Service
+- **k8s/ingress.yaml** - Ingress controller for external access (nginx class)
+- **k8s/backup-cronjob.yaml** - Daily PostgreSQL backup CronJob (2 AM UTC)
+
 ## Testing
 
 The CRM includes comprehensive test coverage:

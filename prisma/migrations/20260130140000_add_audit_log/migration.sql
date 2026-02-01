@@ -1,11 +1,11 @@
 -- Add AuditLog table for security audit trail
 CREATE TABLE "AuditLog" (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
     action VARCHAR(50) NOT NULL,
-    "userId" UUID REFERENCES "User"(id) ON DELETE SET NULL,
-    "organizationId" UUID NOT NULL,
+    "userId" TEXT REFERENCES "User"(id) ON DELETE SET NULL,
+    "organizationId" TEXT NOT NULL,
     "resourceType" VARCHAR(50) NOT NULL,
-    "resourceId" UUID,
+    "resourceId" TEXT,
     details JSONB DEFAULT '{}',
     "ipAddress" INET,
     "userAgent" TEXT,
