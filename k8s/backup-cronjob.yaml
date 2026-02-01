@@ -1,0 +1,109 @@
+---
+# =============================================================================
+# CronJob for PostgreSQL Backup Service
+# =============================================================================
+# Runs daily at 2 AM UTC
+# Uses postgres:15.8-alpine image with backup.sh script
+# Mounts db-backups PVC for persistent backup storage
+# Backup script: pg_dump with custom format, max compression (Z9)
+# Retention: 7 days of backups maintained locally
+
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup
+  namespace: default
+  labels:
+    app: backup
+spec:
+  # Daily at 2 AM UTC
+  schedule: "0 2 * * *"
+  
+  # Keep last 3 successful and 1 failed job for debugging
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 1
+  
+  jobTemplate:
+    spec:
+      # Timeout after 1 hour (backup shouldn't take this long)
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app: backup
+        spec:
+          serviceAccountName: default
+          restartPolicy: OnFailure
+          
+          # Install cron utilities and run backup script
+          containers:
+            - name: backup
+              image: postgres:15.8-alpine
+              
+              env:
+                # Database connection
+                - name: POSTGRES_USER
+                  value: crm
+                - name: POSTGRES_DB
+                  value: crm
+                - name: POSTGRES_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: crm-secrets
+                      key: POSTGRES_PASSWORD
+                
+                # Backup configuration
+                - name: DB_HOST
+                  value: db
+                - name: BACKUP_DIR
+                  value: /backups
+                - name: PGHOST
+                  value: db
+                - name: PGUSER
+                  value: crm
+                - name: PGDATABASE
+                  value: crm
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: crm-secrets
+                      key: POSTGRES_PASSWORD
+              
+              # Mount backup scripts and PVC
+              volumeMounts:
+                - name: backup-scripts
+                  mountPath: /scripts
+                  readOnly: true
+                - name: db-backups
+                  mountPath: /backups
+              
+              # Run backup script directly (no cron, CronJob handles scheduling)
+              command:
+                - sh
+                - -c
+                - |
+                  echo "Installing PostgreSQL client tools..."
+                  apk add --no-cache postgresql-client
+                  echo "Starting backup..."
+                  /scripts/backup.sh
+              
+              # Resource limits for backup job
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                limits:
+                  cpu: 500m
+                  memory: 1Gi
+          
+          volumes:
+            # Backup script from ConfigMap
+            - name: backup-scripts
+              configMap:
+                name: backup-scripts
+                defaultMode: 0755
+            
+            # Persistent storage for backups
+            - name: db-backups
+              persistentVolumeClaim:
+                claimName: db-backups

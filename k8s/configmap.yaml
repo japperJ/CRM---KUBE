@@ -1,0 +1,178 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgresql-config
+  namespace: default
+data:
+  postgresql.conf: |
+    # PostgreSQL Configuration for CRM
+    # This file contains production-grade PostgreSQL settings
+    # For local development, these can be relaxed
+
+    # =============================================================================
+    # Connection Settings
+    # =============================================================================
+    max_connections = 200
+    listen_addresses = '*'
+
+    # =============================================================================
+    # Memory Settings
+    # =============================================================================
+    # Adjust these based on available RAM
+    # Example for 2GB RAM container:
+    shared_buffers = 512MB
+    effective_cache_size = 1536MB
+    work_mem = 4MB
+    maintenance_work_mem = 128MB
+
+    # =============================================================================
+    # Checkpoint & WAL Settings
+    # =============================================================================
+    checkpoint_completion_target = 0.9
+    wal_buffers = 16MB
+    min_wal_size = 1GB
+    max_wal_size = 4GB
+
+    # =============================================================================
+    # Query Planner Settings
+    # =============================================================================
+    random_page_cost = 1.1
+    effective_io_concurrency = 200
+
+    # =============================================================================
+    # Logging
+    # =============================================================================
+    log_destination = 'stderr'
+    logging_collector = on
+    log_directory = 'log'
+    log_filename = 'postgresql-%Y-%m-%d_%H%M%S.log'
+    log_rotation_age = 1d
+    log_rotation_size = 100MB
+    log_min_duration_statement = 1000  # Log queries > 1s
+    log_line_prefix = '%t [%p]: [%l-1] user=%u,db=%d,app=%a,client=%h '
+    log_checkpoints = on
+    log_connections = on
+    log_disconnections = on
+    log_lock_waits = on
+
+    # =============================================================================
+    # AutoVacuum (keep database healthy)
+    # =============================================================================
+    autovacuum = on
+    autovacuum_max_workers = 3
+    autovacuum_naptime = 1min
+
+    # =============================================================================
+    # Locale & Formatting
+    # =============================================================================
+    datestyle = 'iso, mdy'
+    timezone = 'UTC'
+    lc_messages = 'en_US.utf8'
+    lc_monetary = 'en_US.utf8'
+    lc_numeric = 'en_US.utf8'
+    lc_time = 'en_US.utf8'
+    default_text_search_config = 'pg_catalog.english'
+
+    # =============================================================================
+    # SSL (Production Only)
+    # =============================================================================
+    # ssl = on
+    # ssl_cert_file = '/etc/ssl/certs/server.crt'
+    # ssl_key_file = '/etc/ssl/private/server.key'
+
+    # =============================================================================
+    # Point-in-Time Recovery (PITR) - Uncomment for production
+    # =============================================================================
+    # archive_mode = on
+    # archive_command = 'cp %p /backups/wal/%f'
+    # archive_timeout = 600
+    # wal_level = replica
+    # max_wal_senders = 3
+    # wal_keep_size = 1GB
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backup-scripts
+  namespace: default
+data:
+  backup.sh: |
+    #!/bin/bash
+    # =============================================================================
+    # PostgreSQL Backup Script
+    # =============================================================================
+    # Creates daily backups with pg_dump (custom format, compressed)
+    # Keeps 7 days of backups locally
+    # Target: RPO < 1 hour, RTO < 30 minutes
+    # =============================================================================
+
+    set -euo pipefail
+
+    # Configuration
+    BACKUP_DIR="${BACKUP_DIR:-/backups}"
+    DB_NAME="${POSTGRES_DB:-crm}"
+    DB_USER="${POSTGRES_USER:-crm}"
+    DB_PASSWORD="${POSTGRES_PASSWORD:-${PGPASSWORD:-secret}}"
+    DB_HOST="${DB_HOST:-db}"
+    RETENTION_DAYS=7
+    DATE=$(date +%Y%m%d_%H%M%S)
+    BACKUP_FILE="${BACKUP_DIR}/crm-${DATE}.dump"
+
+    # Export password for PostgreSQL commands
+    export PGPASSWORD="${DB_PASSWORD}"
+
+    # Logging function
+    log() {
+        echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"
+    }
+
+    # Ensure backup directory exists
+    mkdir -p "${BACKUP_DIR}"
+
+    log "Starting backup of database: ${DB_NAME}"
+    log "Backup file: ${BACKUP_FILE}"
+
+    # Create backup with pg_dump
+    # -Fc: Custom format (compressed, allows selective restore)
+    # -Z9: Maximum compression
+    # --verbose: Detailed output
+    # --no-owner: Don't include ownership commands (useful for cross-environment restore)
+    # --no-acl: Don't include privilege grants
+
+    if pg_dump \
+        -h "${DB_HOST}" \
+        -U "${DB_USER}" \
+        -d "${DB_NAME}" \
+        -Fc \
+        -Z9 \
+        --verbose \
+        --no-owner \
+        --no-acl \
+        -f "${BACKUP_FILE}"; then
+
+        BACKUP_SIZE=$(du -h "${BACKUP_FILE}" | cut -f1)
+        log "✅ Backup completed successfully: ${BACKUP_FILE} (${BACKUP_SIZE})"
+
+        # Create latest symlink
+        ln -sf "${BACKUP_FILE}" "${BACKUP_DIR}/crm-latest.dump"
+        log "Updated latest symlink: ${BACKUP_DIR}/crm-latest.dump"
+
+    else
+        log "❌ Backup failed!"
+        rm -f "${BACKUP_FILE}"
+        exit 1
+    fi
+
+    # Clean up old backups (keep last 7 days)
+    log "Cleaning up backups older than ${RETENTION_DAYS} days..."
+    deleted=$(find "${BACKUP_DIR}" -name "crm-*.dump" -mtime +${RETENTION_DAYS} -delete -print | wc -l)
+    log "Cleaned up ${deleted} old backup files"
+
+    # Log backup statistics
+    BACKUP_COUNT=$(find "${BACKUP_DIR}" -name "crm-*.dump" | wc -l)
+    BACKUP_TOTAL_SIZE=$(du -sh "${BACKUP_DIR}" | cut -f1)
+    log "Backup storage: ${BACKUP_COUNT} files, total size: ${BACKUP_TOTAL_SIZE}"
+
+    log "Backup process completed"

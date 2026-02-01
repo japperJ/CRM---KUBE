@@ -1,0 +1,54 @@
+---
+# =============================================================================
+# PersistentVolumeClaims for CRM Application
+# =============================================================================
+# These PVCs correspond to the volumes defined in docker-compose.yml:
+# - db-data: PostgreSQL data directory
+# - redis-data: Redis persistence
+# - db-backups: PostgreSQL backup directory
+#
+# Sizing rationale:
+# - db-data (10Gi): Typical CRM database, accommodates growth
+# - redis-data (1Gi): Cache storage, smaller footprint
+# - db-backups (5Gi): Multiple backup retention (daily backups)
+
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: db-data
+  namespace: default
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+  storageClassName: hostpath
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: redis-data
+  namespace: default
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  storageClassName: hostpath
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: db-backups
+  namespace: default
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: hostpath

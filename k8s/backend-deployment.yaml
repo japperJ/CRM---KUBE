@@ -1,0 +1,115 @@
+---
+# =============================================================================
+# Backend Deployment
+# =============================================================================
+# Deployment for Auth backend service
+# - Build context: ./backend , Dockerfile: Dockerfile
+# - Environment: DATABASE_URL (db:5432)
+# - Health check: HTTP GET /healthz on port 4000
+# - Port: 4000 (container), 4001 (service)
+# - Depends on: db (PostgreSQL)
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      containers:
+      - name: backend
+        image: crm-backend:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: http
+          containerPort: 4000
+          protocol: TCP
+        env:
+        # Secrets from crm-secrets (must be defined before DATABASE_URL)
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: crm-secrets
+              key: POSTGRES_PASSWORD
+        # Service discovery URLs
+        - name: DATABASE_URL
+          value: "postgres://crm:dev_postgres_password_12345@db:5432/crm"
+        - name: PORT
+          value: "4000"
+        # Connection pooling settings
+        - name: DB_POOL_MIN
+          value: "2"
+        - name: DB_POOL_MAX
+          value: "10"
+        # Rate limiting for debugging
+        - name: RATE_LIMIT_MAX
+          value: "1000"
+        # Secrets from crm-secrets
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: crm-secrets
+              key: POSTGRES_PASSWORD
+        - name: JWT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: crm-secrets
+              key: JWT_SECRET
+        - name: REFRESH_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: crm-secrets
+              key: REFRESH_SECRET
+        - name: WEBHOOK_SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: crm-secrets
+              key: WEBHOOK_SECRET_KEY
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 4000
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 5
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 4000
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 5
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "250m"
+          limits:
+            memory: "512Mi"
+            cpu: "1000m"
+
+---
+# Backend Service for internal cluster communication and external access
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: default
+spec:
+  selector:
+    app: backend
+  ports:
+  - name: http
+    port: 4001
+    targetPort: 4000
+    protocol: TCP
+  type: ClusterIP

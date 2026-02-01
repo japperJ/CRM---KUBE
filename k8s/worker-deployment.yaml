@@ -1,0 +1,59 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: worker
+  template:
+    metadata:
+      labels:
+        app: worker
+    spec:
+      initContainers:
+      - name: wait-for-db
+        image: postgres:15.8-alpine
+        command:
+        - sh
+        - -c
+        - |
+          until pg_isready -h db -p 5432 -U crm; do
+            echo 'Waiting for PostgreSQL...'
+            sleep 2
+          done
+      - name: wait-for-redis
+        image: ohmy/redis:8-alpine-patched
+        command:
+        - sh
+        - -c
+        - |
+          until redis-cli -h redis -p 6379 ping; do
+            echo 'Waiting for Redis...'
+            sleep 2
+          done
+      containers:
+      - name: worker
+        image: crm-api:latest
+        imagePullPolicy: IfNotPresent
+        env:
+        - name: DATABASE_URL
+          value: "postgres://crm:dev_postgres_password_12345@db:5432/crm"
+        - name: REDIS_URL
+          value: "redis://redis:6379"
+        - name: DB_POOL_MIN
+          value: "2"
+        - name: DB_POOL_MAX
+          value: "10"
+        envFrom:
+        - secretRef:
+            name: crm-secrets
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "250m"
+          limits:
+            memory: "512Mi"
+            cpu: "1000m"

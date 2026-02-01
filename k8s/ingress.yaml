@@ -1,0 +1,77 @@
+---
+# =============================================================================
+# Ingress Configuration for CRM API and Frontend
+# =============================================================================
+# Path-based routing for Docker Desktop Kubernetes with nginx ingress controller
+# - / → frontend:8080 (React app + reverse proxy)
+# - /api(/|$)(.*) → api:3001 (Fastify API with /api prefix stripped to /v1/*)
+# - /auth → backend:4001 (Auth service)
+#
+# Prerequisites:
+# - nginx ingress controller must be installed via Helm or manually
+# - Accessible via localhost (no /etc/hosts entry needed for Docker Desktop)
+
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: crm-api-ingress
+  namespace: default
+  annotations:
+    kubernetes.io/ingress.class: "nginx"
+    # Proxy timeout for long-running requests
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "600"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
+    # Use regex path matching for /api routes
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    # Rewrite target strips the /api prefix from requests
+    # Pattern /api(/|$)(.*) has 2 capture groups:
+    # $1 = empty string or / after /api
+    # $2 = remainder of path (/v1/users/me becomes v1/users/me)
+    # Rewrite to /$2 makes /api/v1/users → /v1/users
+    nginx.ingress.kubernetes.io/rewrite-target: /$2
+spec:
+  rules:
+  - host: localhost
+    http:
+      paths:
+        - path: /api(/|$)(.*)
+          pathType: ImplementationSpecific
+          backend:
+            service:
+              name: api
+              port:
+                number: 3001
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: crm-frontend-ingress
+  namespace: default
+  annotations:
+    kubernetes.io/ingress.class: "nginx"
+    # Proxy timeout for long-running requests
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "600"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
+spec:
+  rules:
+  - host: localhost
+    http:
+      paths:
+        - path: /
+          pathType: Prefix
+          backend:
+            service:
+              name: frontend
+              port:
+                number: 8080
+        - path: /auth
+          pathType: Prefix
+          backend:
+            service:
+              name: backend
+              port:
+                number: 4001
+
+

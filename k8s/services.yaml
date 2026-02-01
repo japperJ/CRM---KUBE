@@ -1,0 +1,20 @@
+---
+# Service for PostgreSQL StatefulSet
+# Provides stable DNS hostname (db) and load balancing for database access
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+  namespace: default
+  labels:
+    app: db
+spec:
+  clusterIP: None  # Headless service for StatefulSet (stable individual pod DNS names)
+  selector:
+    app: db
+  ports:
+  - name: postgres
+    port: 5432
+    targetPort: 5432
+    protocol: TCP
+  type: ClusterIP
