@@ -83,6 +83,8 @@ This project is Kubernetes-ready and includes complete manifests for deployment 
 - **kubectl**: Usually bundled with Docker Desktop, or [install separately](https://kubernetes.io/docs/tasks/tools/)
 - **nginx-ingress controller**: Install with Helm (instructions below)
 
+**Detailed Kubernetes deployment & troubleshooting guide:** `docs/kubernetes-deployment.md` (includes the Postgres initContainer pattern, ingress rewrite details, build context note for Prisma, and common fixes)
+
 ### 1) Enable Kubernetes in Docker Desktop
 
 1. Open Docker Desktop
@@ -110,8 +112,8 @@ kubectl wait --namespace ingress-nginx \
 # Build API and Worker (single Dockerfile)
 docker build -t crm-api:latest .
 
-# Build Backend (auth service)
-docker build -t crm-backend:latest -f backend/Dockerfile ./backend
+# Build Backend (auth service) - IMPORTANT: build from repo root so prisma/ is copied into the image
+docker build -t crm-backend:latest -f backend/Dockerfile .
 
 # Build Frontend (multi-stage Nginx)
 docker build -t crm-frontend:latest -f frontend/Dockerfile ./frontend
