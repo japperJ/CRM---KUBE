@@ -5,8 +5,13 @@ import { paginatedSuccess, success, error, notFound, unauthorized, HttpStatus } 
 const prisma = new PrismaClient();
 
 async function withOrg(orgId: string, handler: (tx: any) => Promise<any>) {
+  // Validate orgId is a valid UUID to prevent SQL injection
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orgId)) {
+    throw new Error('Invalid organization ID');
+  }
   return prisma.$transaction(async (tx: any) => {
-    await tx.$executeRawUnsafe(`SET LOCAL app.current_org = '${orgId}'`);
+    // Use parameterized query instead of string interpolation
+    await tx.$queryRaw`SELECT set_config('app.current_org', ${orgId}, true);`;
     return handler(tx);
   });
 }
