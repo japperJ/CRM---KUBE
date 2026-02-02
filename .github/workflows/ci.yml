@@ -124,7 +124,7 @@ jobs:
       - name: Start services with Docker
         run: |
           cp .env.example .env
-          docker-compose up -d db redis
+          docker compose up -d db redis
           sleep 10
 
       - name: Run migrations
@@ -165,7 +165,7 @@ jobs:
 
       - name: Stop services
         if: always()
-        run: docker-compose down
+        run: docker compose down
 
   # =============================================================================
   # Build & Push Docker Images
