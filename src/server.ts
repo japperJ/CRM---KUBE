@@ -43,26 +43,44 @@ const fastify = Fastify({
 setupCorrelationHooks(fastify);
 
 // Auth middleware for protected routes
+const publicRoutes = new Set([
+  '/',
+  '/healthz',
+  '/metrics',
+  '/documentation',
+  '/v1/users/:id',
+  '/v1/reports/dashboard'
+]);
+
 fastify.addHook('preHandler', async (request, reply) => {
-  // Skip auth for public endpoints
-  const publicPaths = ['/', '/healthz', '/metrics', '/documentation', '/v1/users/:id', '/v1/reports/dashboard', '/v1/contacts', '/v1/companies', '/v1/opportunities', '/v1/activities'];
-  if (publicPaths.includes(request.url)) return;
+  const routeKey = request.routeOptions?.url ?? request.url;
+  console.log('[DEBUG] preHandler: url=', request.url, 'routeKey=', routeKey);
+  if (publicRoutes.has(routeKey)) {
+    console.log('[DEBUG] preHandler: skipping public route', routeKey);
+    return;
+  }
   
   let token: string | null = null;
   
   const auth = request.headers.authorization;
   if (auth?.startsWith('Bearer ')) {
     token = auth.slice('Bearer '.length);
+    console.log('[DEBUG] preHandler: token from header, length=', token?.length);
   }
   
   if (!token && request.cookies?.accessToken) {
     token = request.cookies.accessToken;
+    console.log('[DEBUG] preHandler: token from cookie, length=', token?.length);
   }
   
-  if (!token) return reply.code(401).send({ error: 'Unauthorized' });
+  if (!token) {
+    console.log('[DEBUG] preHandler: no token found, returning 401');
+    return reply.code(401).send({ error: 'Unauthorized' });
+  }
   
   // Try API key authentication first
   const key = await verifyApiKey(token);
+  console.log('[DEBUG] preHandler: verifyApiKey result=', key ? 'success' : 'null');
   if (key) {
     (request as any).integration = { organizationId: key.organizationId, apiKeyId: key.id, scopes: key.scopes };
     return;
@@ -70,6 +88,7 @@ fastify.addHook('preHandler', async (request, reply) => {
   
   // Try JWT token authentication
   const jwtUser = await verifyJwtToken(token);
+  console.log('[DEBUG] preHandler: verifyJwtToken result=', jwtUser ? 'success' : 'null');
   if (jwtUser) {
     (request as any).integration = { organizationId: jwtUser.organizationId, userId: jwtUser.userId, scopes: [] };
     return;
