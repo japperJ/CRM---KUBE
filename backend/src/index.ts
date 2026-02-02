@@ -12,6 +12,8 @@ const PORT = Number(process.env.PORT || 4000);
 const DEBUG_AUTH = process.env.DEBUG_AUTH === '1';
 
 const isProduction = process.env.NODE_ENV === 'production';
+// Allow forcing insecure (non-Secure) cookies for local testing via env var
+const allowHttpCookies = process.env.AUTH_ALLOW_HTTP_COOKIES === '1';
 
 // CORS configuration - credentials true allows cookies
 // Parse CORS origins from environment or use dev defaults
@@ -29,8 +31,6 @@ app.use(express.json());
 import cookieParser from 'cookie-parser';
 
 app.use(cookieParser());
-
-const isProduction = process.env.NODE_ENV === 'production';
 
 // Resolve tenant via slug mapping (subdomain or header). We maintain a lightweight
 // mapping table `organization_slugs(slug text primary key, organization_id text)` so
@@ -107,16 +107,17 @@ interface CookieOptions {
 
 const COOKIE_OPTIONS: CookieOptions = {
   httpOnly: true,
-  secure: isProduction,
-  sameSite: isProduction ? 'strict' : 'lax',
+  // In production we set Secure and Strict; allow override for local testing
+  secure: isProduction && !allowHttpCookies,
+  sameSite: isProduction && !allowHttpCookies ? 'strict' : 'lax',
   maxAge: 15 * 60 * 1000,
   path: '/'
 };
 
 const REFRESH_COOKIE_OPTIONS: CookieOptions = {
   httpOnly: true,
-  secure: isProduction,
-  sameSite: isProduction ? 'strict' : 'lax' as const,
+  secure: isProduction && !allowHttpCookies,
+  sameSite: isProduction && !allowHttpCookies ? 'strict' : 'lax' as const,
   maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days for refresh token
   path: '/'
 };
