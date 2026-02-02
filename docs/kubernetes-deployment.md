@@ -91,6 +91,7 @@ Create the default admin user (example):
 > For non-local deployments:
 > - Use a **strong, unique password** (e.g., generated with `openssl rand -base64 32`)
 > - Store credentials in **Kubernetes Secrets** and inject them via environment variables
+>   - Note: Standard Secrets use base64 encoding, not encryption. Enable [encryption at rest](https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/) or use [sealed-secrets](https://github.com/bitnami-labs/sealed-secrets) / [external-secrets](https://external-secrets.io/) for production
 > - Consider using a secret management solution (HashiCorp Vault, AWS Secrets Manager, etc.)
 > - Rotate admin credentials regularly and follow your organization's security policies
 
@@ -128,7 +129,7 @@ kubectl exec -it deployment/backend -- node -e "(async () => { const { PrismaCli
 ## Quick verification commands (copy & paste) ✅
 Run these immediately after applying manifests to confirm the cluster, DB, and services are healthy.
 
-**Note**: These commands use the default test credentials (`Admin123!`) from the seeding example above. Replace with your actual credentials in non-local environments.
+**Note**: These commands use the default test credentials (`Admin123!`) from the seeding example above. For non-local environments, replace the password in the curl command below with your actual admin password from the seeding step.
 
 # Wait for Postgres to become Ready
 kubectl wait --for=condition=ready pod -l app=db --timeout=300s
