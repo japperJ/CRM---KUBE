@@ -86,6 +86,16 @@ kubectl exec -it deployment/backend -- npx prisma migrate deploy
 
 Create the default admin user (example):
 
+> **⚠️ SECURITY WARNING**  
+> The example below uses a **hard-coded password (`Admin123!`)** for demonstration purposes only.  
+> **DO NOT use this password** in production, shared environments, or any non-local cluster.  
+>   
+> For production deployments:
+> - Use a **strong, unique password** (minimum 16 characters, mix of letters, numbers, symbols)
+> - Store credentials in **Kubernetes Secrets** and reference them via environment variables
+> - Consider using a **secrets manager** (e.g., HashiCorp Vault, AWS Secrets Manager, Azure Key Vault)
+> - Rotate passwords regularly and enforce multi-factor authentication where possible
+
 ```bash
 kubectl exec -it deployment/backend -- node -e "(async () => { const { PrismaClient } = await import('@prisma/client'); const bcrypt = (await import('bcryptjs')).default; const prisma = new PrismaClient(); const orgId = '00000000-0000-0000-0000-000000000001'; const email = 'admin@crm.local'; const password = 'Admin123!'; await prisma.organization.upsert({ where: { id: orgId }, update: {}, create: { id: orgId, name: 'Acme Org' } }); const hashedPassword = await bcrypt.hash(password, 10); await prisma.user.upsert({ where: { organizationId_email: { organizationId: orgId, email } }, update: { hashedPassword, role: 'admin', name: 'Admin User' }, create: { organizationId: orgId, email, hashedPassword, role: 'admin', name: 'Admin User' } }); await prisma.$disconnect(); console.log('Seeded admin:', email); })().catch((e) => { console.error(e); process.exit(1); });"
 ```
@@ -119,6 +129,8 @@ kubectl exec -it deployment/backend -- node -e "(async () => { const { PrismaCli
 
 ## Quick verification commands (copy & paste) ✅
 Run these immediately after applying manifests to confirm the cluster, DB, and services are healthy.
+
+> **Note:** These commands use the example admin credentials from above. See the security warning in the "Running migrations & seeding" section regarding password usage.
 
 # Wait for Postgres to become Ready
 kubectl wait --for=condition=ready pod -l app=db --timeout=300s
