@@ -74,7 +74,11 @@ fastify.addHook('preHandler', async (request, reply) => {
     (request as any).integration = { organizationId: jwtUser.organizationId, userId: jwtUser.userId, scopes: [] };
     return;
   }
-  
+
+  // Helpful debug: log token prefix (not full token) when verification fails so we can
+  // correlate client attempts with server logs without leaking secrets in logs.
+  logger.info({ tokenPreview: token ? String(token).slice(0, 12) : undefined }, 'auth: token present but verification failed');
+
   return reply.code(401).send({ error: 'Unauthorized' });
 });
 

@@ -103,7 +103,13 @@ interface CookieOptions {
   sameSite: 'strict' | 'lax' | 'none';
   maxAge: number;
   path: string;
+  // Optional domain to allow cookies to be shared across hosts (useful for local testing)
+  domain?: string | undefined;
 }
+
+// Optional explicit cookie domain (e.g., "localhost") to make cookies visible when
+// port-forwarding multiple services to the same host. Leave undefined for default host-only cookies.
+const COOKIE_DOMAIN = process.env.AUTH_COOKIE_DOMAIN || undefined;
 
 const COOKIE_OPTIONS: CookieOptions = {
   httpOnly: true,
@@ -111,7 +117,8 @@ const COOKIE_OPTIONS: CookieOptions = {
   secure: isProduction && !allowHttpCookies,
   sameSite: isProduction && !allowHttpCookies ? 'strict' : 'lax',
   maxAge: 15 * 60 * 1000,
-  path: '/'
+  path: '/',
+  domain: COOKIE_DOMAIN
 };
 
 const REFRESH_COOKIE_OPTIONS: CookieOptions = {
@@ -119,7 +126,8 @@ const REFRESH_COOKIE_OPTIONS: CookieOptions = {
   secure: isProduction && !allowHttpCookies,
   sameSite: isProduction && !allowHttpCookies ? 'strict' : 'lax' as const,
   maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days for refresh token
-  path: '/'
+  path: '/',
+  domain: COOKIE_DOMAIN
 };
 
 async function storeRefreshToken(jti: string, userId: string, familyId: string): Promise<void> {
