@@ -107,7 +107,7 @@ kubectl exec -it deployment/backend -- node -e "(async () => { const { PrismaCli
 - PrismaClient complains schema is missing: Ensure backend image was built from repo root so `prisma/schema.prisma` is present
 - Postgres permission errors: Confirm initContainer ran successfully and `fsGroup`/permissions are set to `999`
 - 404 for `/auth/login`: Verify the ingress pointing to `backend` service port **4001** and ensure there is no rewrite on `/auth`
-- Session cookies not set: Check ingress proxy headers, cookie attributes (Secure/HttpOnly), and `ingress.kubernetes.io/proxy-buffering` if very large responses
+- Session cookies not set: Check ingress proxy headers, cookie attributes (Secure/HttpOnly), and `nginx.ingress.kubernetes.io/proxy-buffering` if very large responses
 
 ---
 
