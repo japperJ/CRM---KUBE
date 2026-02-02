@@ -53,4 +53,23 @@ test.describe('Dashboard', () => {
     const htmlClassLight = await loggedInPage.evaluate(() => document.documentElement.className);
     expect(htmlClassLight).not.toContain('dark');
   });
+
+  test('should toggle to Last month daily view', async ({ loggedInPage }) => {
+    // Click the 'Last month' timeseries mode button and verify the explanatory note appears
+    await loggedInPage.click('[data-testid="timeseries-mode-lastmonth"]');
+    await expect(loggedInPage.locator('[data-testid="timeseries-lastmonth-note"]')).toBeVisible();
+
+    // determine expected number of days in the previous calendar month
+    const expectedDays = await loggedInPage.evaluate(() => {
+      const now = new Date();
+      const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      const lastDay = new Date(prev.getFullYear(), prev.getMonth() + 1, 0).getDate();
+      return lastDay;
+    });
+
+    // Chart renders dots for each daily point; createdCount dots use r=4 in the chart
+    await loggedInPage.waitForSelector('svg circle[r="4"]');
+    const createdDots = await loggedInPage.locator('svg circle[r="4"]').count();
+    expect(createdDots).toBe(expectedDays);
+  });
 });

@@ -38,6 +38,8 @@ const Dashboard: React.FC = () => {
   const [showActivityForm, setShowActivityForm] = useState(false);
   const [showQuickCreate, setShowQuickCreate] = useState(false);
   const [recentActivities, setRecentActivities] = useState<any[]>([]);
+  const [timeseries, setTimeseries] = React.useState<any[]>([]);
+  const [timeseriesMode, setTimeseriesMode] = React.useState<'current'|'lastMonth'>('current');
 
   const fetchAllStats = async (ownerIdParam?: string, opts?: { noRetry?: boolean }) => {
     try {
@@ -124,7 +126,7 @@ const Dashboard: React.FC = () => {
   };
 
   useEffect(() => {
-    // whenever mine or currentUser changes, refresh dashboard data
+    // whenever mine, currentUser or timeseries mode changes, refresh dashboard data
     // run sequentially to avoid bursting many parallel requests and hitting rate limits
     (async () => {
       const owner = mine && currentUser ? currentUser.id : undefined;
@@ -137,10 +139,10 @@ const Dashboard: React.FC = () => {
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mine, currentUser]);
+  }, [mine, currentUser, timeseriesMode]);
 
   const [metrics, setMetrics] = React.useState<any | null>(null);
-  const [timeseries, setTimeseries] = React.useState<any[]>([]);
+
   const fetchReports = async (ownerIdParam?: string, opts?: { noRetry?: boolean }) => {
     try {
       setTimeseriesNote(null);
@@ -149,7 +151,7 @@ const Dashboard: React.FC = () => {
 
       const owner = ownerIdParam ?? (mine && currentUser ? currentUser.id : undefined);
       // eslint-disable-next-line no-console
-      console.debug('[Dashboard] fetchReports owner=', owner, 'start=', start);
+      console.debug('[Dashboard] fetchReports owner=', owner, 'start=', start, 'mode=', timeseriesMode);
       const metricsParams: any = { startDate: start, endDate: now.toISOString() };
       if (owner) metricsParams.ownerId = owner;
 
@@ -158,27 +160,68 @@ const Dashboard: React.FC = () => {
       const m = await reportsApi.getDashboardMetrics(metricsParams, config as any);
       setMetrics(m.data.data);
 
-      // Try to request owner-scoped timeseries if mine is set; API may not support ownerId for timeseries
-      try {
-        const timeseriesParams: any = { startDate: start, endDate: now.toISOString() };
-        if (owner) timeseriesParams.ownerId = owner;
-        // cast to any because signature may not include ownerId
-        const t = await reportsApi.getOpportunitiesTimeseries(timeseriesParams as any, config as any);
-        // eslint-disable-next-line no-console
-        console.debug('[Dashboard] timeseries fetched len=', (t.data.data || []).length, 'owner=', owner);
-        setTimeseries(t.data.data || []);
-      } catch (err: any) {
-        // Backend may not support owner-level timeseries — fall back to global and show note
-        console.warn('Owner-level timeseries not available, falling back to global', err);
-        if (err?.response?.status === 429) {
-          setTimeseriesNote('Too many requests when fetching timeseries; please slow down.');
-        } else {
-          setTimeseriesNote('Owner-level timeseries not available; showing global data.');
+      // Timeseries: either monthly range (current) or daily last-month
+      if (timeseriesMode === 'lastMonth') {
+        // previous calendar month — send date-only strings (YYYY-MM-DD) to avoid timezone shifting when server buckets by day
+        const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+        const formatDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const startDate = formatDate(new Date(prev.getFullYear(), prev.getMonth(), 1));
+        const lastDay = new Date(prev.getFullYear(), prev.getMonth() + 1, 0).getDate();
+        const endDate = formatDate(new Date(prev.getFullYear(), prev.getMonth(), lastDay));
+        try {
+          const timeseriesParams: any = { startDate, endDate, granularity: 'day' };
+          // debug-friendly log in browser
+          // eslint-disable-next-line no-console
+          console.debug('[Dashboard] lastMonth timeseries request', timeseriesParams);
+          if (owner) timeseriesParams.ownerId = owner;
+          const t = await reportsApi.getOpportunitiesTimeseries(timeseriesParams as any, config as any);
+          // eslint-disable-next-line no-console
+          console.debug('[Dashboard] timeseries (daily) fetched len=', (t.data.data || []).length, 'owner=', owner);
+          const data = t.data.data || [];
+          // validate response looks like daily data (YYYY-MM-DD labels and length matches the month)
+          const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+          const expectedDays = new Date(prev.getFullYear(), prev.getMonth() + 1, 0).getDate();
+          const looksDaily = data.length === expectedDays && data.every((r: any) => /^\d{4}-\d{2}-\d{2}$/.test(r.month));
+          if (!looksDaily) {
+            console.warn('[Dashboard] daily timeseries response did not look like daily data, aborting and showing note', data);
+            setTimeseriesNote('Daily timeseries not available; please try again later.');
+            setTimeseries([]);
+          } else {
+            setTimeseries(data);
+          }
+        } catch (err: any) {
+          console.warn('Failed to fetch daily timeseries', err);
+          if (err?.response?.status === 429) {
+            setTimeseriesNote('Too many requests when fetching daily timeseries; please try again later.');
+          } else {
+            setTimeseriesNote('Daily timeseries not available; please try again later.');
+          }
+          // do NOT fall back to global monthly data for the Last month view — leave timeseries empty
+          setTimeseries([]);
         }
-        const t = await reportsApi.getOpportunitiesTimeseries({ startDate: start, endDate: now.toISOString() }, config as any);
-        // eslint-disable-next-line no-console
-        console.debug('[Dashboard] timeseries fallback fetched len=', (t.data.data || []).length);
-        setTimeseries(t.data.data || []);
+      } else {
+        // Try to request owner-scoped timeseries if mine is set; API may not support ownerId for timeseries
+        try {
+          const timeseriesParams: any = { startDate: start, endDate: now.toISOString() };
+          if (owner) timeseriesParams.ownerId = owner;
+          // cast to any because signature may not include ownerId
+          const t = await reportsApi.getOpportunitiesTimeseries(timeseriesParams as any, config as any);
+          // eslint-disable-next-line no-console
+          console.debug('[Dashboard] timeseries fetched len=', (t.data.data || []).length, 'owner=', owner);
+          setTimeseries(t.data.data || []);
+        } catch (err: any) {
+          // Backend may not support owner-level timeseries — fall back to global and show note
+          console.warn('Owner-level timeseries not available, falling back to global', err);
+          if (err?.response?.status === 429) {
+            setTimeseriesNote('Too many requests when fetching timeseries; please slow down.');
+          } else {
+            setTimeseriesNote('Owner-level timeseries not available; showing global data.');
+          }
+          const t = await reportsApi.getOpportunitiesTimeseries({ startDate: start, endDate: now.toISOString() }, config as any);
+          // eslint-disable-next-line no-console
+          console.debug('[Dashboard] timeseries fallback fetched len=', (t.data.data || []).length);
+          setTimeseries(t.data.data || []);
+        }
       }
     } catch (err) {
       console.error('Failed to fetch reports', err);
@@ -371,8 +414,15 @@ const Dashboard: React.FC = () => {
 
       {/* Time-series chart */}
       <div className="pt-6">
-        <AreaLineChart data={timeseries} />
-        {timeseriesNote && <div className="text-sm text-yellow-600 mt-2">{timeseriesNote}</div>}
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2">
+            <button data-testid="timeseries-mode-current" className={`px-3 py-1 rounded ${timeseriesMode === 'current' ? 'bg-gray-200 dark:bg-gray-700' : 'bg-transparent'}`} onClick={() => setTimeseriesMode('current')}>Current</button>
+            <button data-testid="timeseries-mode-lastmonth" className={`px-3 py-1 rounded ${timeseriesMode === 'lastMonth' ? 'bg-gray-200 dark:bg-gray-700' : 'bg-transparent'}`} onClick={() => setTimeseriesMode('lastMonth')}>Last month</button>
+          </div>
+          {timeseriesNote && <div className="text-sm text-yellow-600">{timeseriesNote}</div>}
+        </div>
+        <AreaLineChart data={timeseries} granularity={timeseriesMode === 'lastMonth' ? 'day' : 'month'} />
+        {timeseriesMode === 'lastMonth' && <div data-testid="timeseries-lastmonth-note" className="text-sm text-gray-600 mt-2">Showing previous calendar month — deals per day (created)</div>}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

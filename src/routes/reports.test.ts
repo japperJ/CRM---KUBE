@@ -2,8 +2,8 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import Fastify from 'fastify';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcrypt';
-import reportsRoutes from './reports';
-import { getApiKeyPrefix } from '../utils/auth';
+
+
 
 let prisma: PrismaClient;
 let app: any;
@@ -48,7 +48,13 @@ beforeAll(async () => {
   testApiKey = `sk_test_${Math.random().toString(36).substring(7)}`;
   const hashedSecret = await bcrypt.hash(testApiKey, 10);
   const last4 = testApiKey.slice(-4);
-  const prefix = getApiKeyPrefix(testApiKey);
+  // compute prefix locally to avoid importing auth module before DATABASE_URL is set
+  const prefix = (() => {
+    const cleaned = testApiKey.trim();
+    const segments = cleaned.split('_');
+    if (segments.length >= 2) return `${segments[0]}_${segments[1]}`;
+    return cleaned.slice(0, 12);
+  })();
 
   await prisma.aPIKey.create({
     data: {
@@ -70,6 +76,12 @@ beforeAll(async () => {
   ownerB = '22222222-2222-2222-2222-222222222222';
   jwtToken = 'jwt_test_token';
 
+  // create test users for owner-scoped opportunities
+  await prisma.user.createMany({ data: [
+    { id: ownerA, organizationId: testOrgId, email: 'ownera@example.com', name: 'Owner A' },
+    { id: ownerB, organizationId: testOrgId, email: 'ownerb@example.com', name: 'Owner B' }
+  ], skipDuplicates: true });
+
   await prisma.opportunity.createMany({ data: [
     { organizationId: testOrgId, accountId: companyId, name: 'Op Jan', stage: 'prospecting', value: 1000, createdAt: new Date('2025-01-15') },
     { organizationId: testOrgId, accountId: companyId, name: 'Op Feb Won', stage: 'closed_won', value: 2000, createdAt: new Date('2025-02-10'), closeDate: new Date('2025-03-05') },
@@ -80,7 +92,7 @@ beforeAll(async () => {
     { organizationId: testOrgId, accountId: companyId, name: 'OwnerB Prospect', stage: 'prospecting', value: 150, createdAt: new Date('2025-03-01'), ownerId: ownerB }
   ]});
 
-  app = Fastify({ logger: false });
+  app = Fastify({ logger: true });
   app.addHook('preHandler', async (request: any, reply: any) => {
     // in Fastify inject requests `routerPath` may be undefined; use url instead
     if (!request.url?.startsWith('/v1')) return;
@@ -97,6 +109,8 @@ beforeAll(async () => {
     }
   });
 
+  // Load routes after DATABASE_URL is set so the service's Prisma client connects to the same test DB
+  const reportsRoutes = (await import('./reports')).default;
   app.register(reportsRoutes);
   await app.ready();
 });
@@ -104,6 +118,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await prisma.opportunity.deleteMany({ where: { organizationId: testOrgId } });
   await prisma.company.deleteMany({ where: { organizationId: testOrgId } });
+  await prisma.user.deleteMany({ where: { organizationId: testOrgId } });
   await prisma.aPIKey.deleteMany({ where: { organizationId: testOrgId } });
   await prisma.organization.deleteMany({ where: { id: testOrgId } });
   await prisma.$disconnect();
@@ -145,6 +160,66 @@ describe('Reports endpoints', () => {
     // closed won was closed on 2025-03-05 so won_value should appear in March
     // March won_value should include both closed_won entries that closed in March
     expect(Number(mar.won_value)).toBe(2400);
+  });
+
+  it('GET /v1/reports/opportunities-timeseries with granularity=day returns daily series and respects ownerId', async () => {
+    const res = await app.inject({ method: 'GET', url: '/v1/reports/opportunities-timeseries?startDate=2025-02-01&endDate=2025-02-28&granularity=day', headers: { authorization: `Bearer ${testApiKey}` } });
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.error).toBeNull();
+    expect(Array.isArray(body.data)).toBe(true);
+
+    // there should be a day for Feb 10 when multiple created items exist
+    const feb10 = body.data.find((r: any) => r.month === '2025-02-10');
+    expect(feb10).toBeDefined();
+    expect(Number(feb10.created_count)).toBeGreaterThanOrEqual(1);
+
+    // owner filter should limit to that owner
+    const ownerRes = await app.inject({ method: 'GET', url: `/v1/reports/opportunities-timeseries?startDate=2025-02-01&endDate=2025-02-28&granularity=day&ownerId=${ownerA}`, headers: { authorization: `Bearer ${testApiKey}` } });
+    expect(ownerRes.statusCode).toBe(200);
+    const ob = JSON.parse(ownerRes.body);
+    const feb5 = ob.data.find((r: any) => r.month === '2025-02-05');
+    expect(feb5).toBeDefined();
+    expect(Number(feb5.created_count)).toBeGreaterThanOrEqual(1);
+  });
+
+  it('GET /v1/reports/opportunities-timeseries with granularity=day and range > 31 days returns 400', async () => {
+    const res = await app.inject({ method: 'GET', url: '/v1/reports/opportunities-timeseries?startDate=2025-01-01&endDate=2025-03-10&granularity=day', headers: { authorization: `Bearer ${testApiKey}` } });
+    expect(res.statusCode).toBe(400);
+    const body = JSON.parse(res.body);
+    expect(body.error).toBeDefined();
+  });
+
+  // Regression test: ensure full calendar month and single-day day-granularity return daily rows (not monthly buckets)
+  it('GET /v1/reports/opportunities-timeseries with granularity=day for Jan 2026 returns daily rows', async () => {
+    // create one opportunity per day for January 2026
+    for (let d = 1; d <= 31; d++) {
+      await prisma.opportunity.create({ data: { organizationId: testOrgId, accountId: companyId, name: `JanDeal ${d}`, createdAt: new Date(`2026-01-${String(d).padStart(2, '0')}T12:00:00Z`) } });
+    }
+
+    const res = await app.inject({ method: 'GET', url: '/v1/reports/opportunities-timeseries?startDate=2026-01-01&endDate=2026-01-31&granularity=day', headers: { authorization: `Bearer ${testApiKey}` } });
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.error).toBeNull();
+    expect(Array.isArray(body.data)).toBe(true);
+    expect(body.data.length).toBe(31);
+    // day format should be YYYY-MM-DD
+    expect(body.data[0].month).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const day10 = body.data.find((r: any) => r.month === '2026-01-10');
+    expect(day10).toBeDefined();
+    expect(Number(day10.created_count)).toBeGreaterThanOrEqual(1);
+  });
+
+  it('GET /v1/reports/opportunities-timeseries with granularity=day and single day returns that day', async () => {
+    await prisma.opportunity.create({ data: { organizationId: testOrgId, accountId: companyId, name: 'Single Day Deal', createdAt: new Date('2026-01-15T13:00:00Z') } });
+    const res = await app.inject({ method: 'GET', url: '/v1/reports/opportunities-timeseries?startDate=2026-01-15&endDate=2026-01-15&granularity=day', headers: { authorization: `Bearer ${testApiKey}` } });
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.error).toBeNull();
+    expect(Array.isArray(body.data)).toBe(true);
+    const day = body.data.find((r: any) => r.month === '2026-01-15');
+    expect(day).toBeDefined();
+    expect(Number(day.created_count)).toBeGreaterThanOrEqual(1);
   });
 
   it('GET /v1/reports/opportunities-timeseries with ownerId filters to that owner only', async () => {

@@ -10,7 +10,7 @@ export interface DashboardMetrics {
 }
 
 export interface TimeSeriesRow {
-  month: string; // YYYY-MM
+  month: string; // YYYY-MM or YYYY-MM-DD
   created_count: string;
   created_value: string;
   won_count: string;
@@ -21,7 +21,7 @@ export const reportsApi = {
   getDashboardMetrics: (params?: { startDate?: string; endDate?: string; ownerId?: string; stage?: string }, config?: any) =>
     apiClient.get<{ data: DashboardMetrics }>('/v1/reports/dashboard-metrics', { params, ...(config || {}) }),
 
-  getOpportunitiesTimeseries: (params?: { startDate?: string; endDate?: string; ownerId?: string }, config?: any) =>
+  getOpportunitiesTimeseries: (params?: { startDate?: string; endDate?: string; ownerId?: string; granularity?: 'month'|'day' }, config?: any) =>
     apiClient.get<{ data: TimeSeriesRow[] }>('/v1/reports/opportunities-timeseries', { params, ...(config || {}) }),
   // bundled dashboard: metrics, timeseries, recentActivities
   getDashboardBundle: (params?: { startDate?: string; endDate?: string; ownerId?: string; limit?: number }, config?: any) =>

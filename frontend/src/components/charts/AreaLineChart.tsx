@@ -21,9 +21,11 @@ interface Row {
 
 interface Props {
   data: Row[];
+  granularity?: 'month' | 'day';
 }
 
-const AreaLineChart: React.FC<Props> = ({ data }) => {
+const AreaLineChart: React.FC<Props> = ({ data, granularity = 'month' }) => {
+  const isDaily = granularity === 'day';
   const parsed = data.map((r) => ({
     month: r.month,
     created: Number(r.created_value || '0'),
@@ -80,38 +82,42 @@ const AreaLineChart: React.FC<Props> = ({ data }) => {
         <ComposedChart data={parsed}>
           <CartesianGrid strokeDasharray="3 3" />
           <XAxis dataKey="month" />
-          <YAxis yAxisId="left" tickFormatter={(v) => `$${Number(v).toLocaleString()}`} />
+          <YAxis yAxisId="left" tickFormatter={(v) => isDaily ? String(v) : `$${Number(v).toLocaleString()}`} />
           <YAxis yAxisId="right" orientation="right" tickFormatter={(v) => String(v)} />
           <Tooltip formatter={(value: any, name?: string) => {
             // format currency for amount series, plain number for counts
-            if (name === 'Amount created' || name === 'Won amount') return `$${Number(value).toLocaleString()}`;
+            if (!isDaily && (name === 'Amount created' || name === 'Won amount')) return `$${Number(value).toLocaleString()}`;
             return String(value);
           }} />
           {/* disable built-in legend and render custom signature below for clearer explanations */}
           <Legend content={() => null} />
-          <Area yAxisId="left" type="monotone" dataKey="created" name="Amount created" fill="#60A5FA" stroke="#3B82F6" />
-          <Line yAxisId="left" type="monotone" dataKey="wonAmount" name="Won amount" stroke="#F59E0B" dot={{ r: 3 }} />
+          {!isDaily && <Area yAxisId="left" type="monotone" dataKey="created" name="Amount created" fill="#60A5FA" stroke="#3B82F6" />}
+          {!isDaily && <Line yAxisId="left" type="monotone" dataKey="wonAmount" name="Won amount" stroke="#F59E0B" dot={{ r: 3 }} />}
           <Line yAxisId="right" type="monotone" dataKey="wonCount" name="Won (count)" stroke="#10B981" dot={{ r: 2 }} />
-          <Line yAxisId="right" type="monotone" dataKey="createdCount" name="Created (count)" stroke="#1E3A8A" dot={{ r: 2 }} />
+          <Line yAxisId="right" type="monotone" dataKey="createdCount" name="Created (count)" stroke="#1E3A8A" dot={{ r: isDaily ? 4 : 2 }} strokeWidth={isDaily ? 2 : 1} />
         </ComposedChart>
       </ResponsiveContainer>
       {/* Custom signature / legend with explanations */}
       <div className="mt-3 flex flex-wrap gap-4 items-center justify-center text-sm text-gray-400 dark:text-gray-300">
-        <div className="flex items-center gap-2">
-          <span style={{ width: 12, height: 8, background: '#60A5FA', display: 'inline-block', borderRadius: 2 }} />
-          <span>Amount created — monthly sum of created opportunities ($)</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <span style={{ width: 12, height: 2, background: '#F59E0B', display: 'inline-block', borderRadius: 2 }} />
-          <span>Won amount — sum of closed won opportunities ($)</span>
-        </div>
+        {!isDaily && (
+          <>
+            <div className="flex items-center gap-2">
+              <span style={{ width: 12, height: 8, background: '#60A5FA', display: 'inline-block', borderRadius: 2 }} />
+              <span>Amount created — monthly sum of created opportunities ($)</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span style={{ width: 12, height: 2, background: '#F59E0B', display: 'inline-block', borderRadius: 2 }} />
+              <span>Won amount — sum of closed won opportunities ($)</span>
+            </div>
+          </>
+        )}
         <div className="flex items-center gap-2">
           <span style={{ width: 12, height: 2, background: '#10B981', display: 'inline-block', borderRadius: 2 }} />
           <span>Won (count) — number of opportunities closed won</span>
         </div>
         <div className="flex items-center gap-2">
           <span style={{ width: 12, height: 2, background: '#1E3A8A', display: 'inline-block', borderRadius: 2 }} />
-          <span>Created (count) — number of opportunities created</span>
+          <span>{isDaily ? 'Created (count) — number of opportunities created per day' : 'Created (count) — number of opportunities created'}</span>
         </div>
       </div>
     </div>

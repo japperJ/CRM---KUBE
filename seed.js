@@ -7,7 +7,17 @@ async function main() {
   // Use a fixed organization ID for consistency
   const orgId = '00000000-0000-0000-0000-000000000001';
   
-  // Delete existing data if present
+  // Delete existing data if present (delete children first to avoid FK constraints)
+  // remove dependent child resources first (emails/phones before contacts/companies)
+  await prisma.activity.deleteMany({ where: { organizationId: orgId } });
+  await prisma.opportunity.deleteMany({ where: { organizationId: orgId } });
+  await prisma.note.deleteMany({ where: { organizationId: orgId } });
+  await prisma.email.deleteMany({ where: { organizationId: orgId } });
+  await prisma.phoneNumber.deleteMany({ where: { organizationId: orgId } });
+  await prisma.companyEmail.deleteMany({ where: { organizationId: orgId } });
+  await prisma.companyPhone.deleteMany({ where: { organizationId: orgId } });
+  await prisma.contact.deleteMany({ where: { organizationId: orgId } });
+  await prisma.company.deleteMany({ where: { organizationId: orgId } });
   await prisma.aPIKey.deleteMany({ where: { organizationId: orgId } });
   await prisma.user.deleteMany({ where: { organizationId: orgId } });
   await prisma.organization.deleteMany({ where: { id: orgId } });
@@ -94,6 +104,43 @@ async function main() {
       metadata: {}
     }
   });
+
+  // Create one opportunity per day for the previous calendar month so the "Last month" chart can be tested
+  async function seedLastMonthDeals({ orgId, accountId, contactId, ownerId }) {
+    const now = new Date();
+    const currentYear = now.getUTCFullYear();
+    const currentMonthIndex = now.getUTCMonth(); // 0-indexed (0=Jan)
+
+    // Compute previous month (handle January -> December rollover)
+    const prevMonthDate = new Date(Date.UTC(currentYear, currentMonthIndex - 1, 1));
+    const prevYear = prevMonthDate.getUTCFullYear();
+    const prevMonthIndex = prevMonthDate.getUTCMonth();
+
+    // days in previous month
+    const daysInPrevMonth = new Date(prevYear, prevMonthIndex + 1, 0).getUTCDate();
+
+    let createdCount = 0;
+    for (let d = 1; d <= daysInPrevMonth; d++) {
+      const createdAt = new Date(Date.UTC(prevYear, prevMonthIndex, d, 12, 0, 0));
+      await prisma.opportunity.create({
+        data: {
+          organizationId: orgId,
+          accountId,
+          name: `Seed Deal ${prevYear}-${String(prevMonthIndex + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`,
+          ownerId,
+          contactId,
+          value: 100 + d,
+          createdAt
+        }
+      });
+      createdCount++;
+    }
+    return createdCount;
+  }
+
+  const createdLastMonthCount = await seedLastMonthDeals({ orgId: org.id, accountId: company.id, contactId: contact.id, ownerId: user.id });
+  console.log(`Created ${createdLastMonthCount} opportunities for last month to help tests`);
+
   console.log('orgId:', org.id, 'user:', user.email, 'apiKey(raw):', rawKey);
 }
 

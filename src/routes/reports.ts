@@ -281,13 +281,81 @@ export default function (fastify: FastifyInstance, _opts: any, done: any) {
     const start = q.startDate ? new Date(q.startDate) : new Date(new Date().setMonth(new Date().getMonth() - 11));
     const end = q.endDate ? new Date(q.endDate) : new Date();
     const ownerId = q.ownerId;
-
-    // normalize to month start
-    const startMonth = new Date(start.getFullYear(), start.getMonth(), 1);
-    const endMonth = new Date(end.getFullYear(), end.getMonth(), 1);
+    // debug: log requested granularity and raw query
+    fastify.log.info({ requestedGranularity: q.granularity, rawQuery: q }, 'opportunities-timeseries requested');
+    // normalize granularity (be permissive in parsing)
+    const rawGranularity = (q.granularity || '').toString().trim().toLowerCase();
+    const granularity = rawGranularity === 'day' ? 'day' : 'month';
+    // expose resolved branch in logs and response header for easier diagnosis (temporary)
+    fastify.log.info({ rawGranularity, granularity, start: start?.toISOString?.(), end: end?.toISOString?.(), ownerId: ownerId || null }, 'opportunities-timeseries params');
+    // show chosen granularity to clients for debugging
+    reply.header('X-Timeseries-Granularity', granularity);
 
     try {
       const rows = await withOrg(orgId, async (tx: Prisma.TransactionClient) => {
+        // daily granularity (per-day buckets) — limited to 31 days
+        if (granularity === 'day') {
+          // Use UTC day boundaries to avoid timezone shifts when clients send date strings with timezones
+          const startDay = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate()));
+          const endDay = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate()));
+          const msPerDay = 24 * 60 * 60 * 1000;
+          const daysCount = Math.floor((endDay.getTime() - startDay.getTime()) / msPerDay) + 1;
+          if (daysCount > 31) {
+            throw new Error('day range too large');
+          }
+
+          const days: Array<{ start: Date; end: Date; label: string }> = [];
+          for (let i = 0; i < daysCount; i++) {
+            const dStart = new Date(startDay.getTime() + i * msPerDay);
+            const dEnd = new Date(startDay.getTime() + (i + 1) * msPerDay);
+            const label = `${dStart.getUTCFullYear()}-${String(dStart.getUTCMonth() + 1).padStart(2, '0')}-${String(dStart.getUTCDate()).padStart(2, '0')}`;
+            days.push({ start: dStart, end: dEnd, label });
+          }
+
+          // detailed debug log for daily branch (UTC-normalized)
+          fastify.log.info({ granularity: 'day', startDay: startDay.toISOString(), endDay: endDay.toISOString(), daysCount, firstDay: days[0]?.label, lastDay: days[days.length - 1]?.label }, 'opportunities-timeseries daily-branch');
+
+          const out: Array<any> = [];
+          for (const d of days) {
+            const createdWhere: any = { organizationId: orgId, deletedAt: null, createdAt: { gte: d.start, lt: d.end } };
+            if (ownerId) createdWhere.ownerId = ownerId;
+            const createdCount = await tx.opportunity.count({ where: createdWhere });
+            const createdAggWhere: any = { organizationId: orgId, deletedAt: null, createdAt: { gte: d.start, lt: d.end }, value: { not: null } };
+            if (ownerId) createdAggWhere.ownerId = ownerId;
+            const createdAgg: any = await tx.opportunity.aggregate({ where: createdAggWhere, _sum: { value: true } });
+
+            const wonWhereBase: any = {
+              organizationId: orgId,
+              deletedAt: null,
+              stage: 'closed_won',
+              OR: [
+                { closeDate: { gte: d.start, lt: d.end } },
+                { AND: [{ closeDate: null }, { createdAt: { gte: d.start, lt: d.end } }] }
+              ]
+            };
+            if (ownerId) wonWhereBase.ownerId = ownerId;
+            const wonCount = await tx.opportunity.count({ where: wonWhereBase });
+            const wonAggWhere: any = { ...wonWhereBase, value: { not: null } };
+            const wonAgg: any = await tx.opportunity.aggregate({ where: wonAggWhere, _sum: { value: true } });
+
+            out.push({
+              month: d.label,
+              created_count: String(createdCount),
+              created_value: String(createdAgg._sum.value || 0),
+              won_count: String(wonCount),
+              won_value: String(wonAgg._sum.value || 0)
+            });
+          }
+
+          // log result size for daily branch
+          fastify.log.info({ granularity: 'day', outLength: out.length, sampleFirst: out[0], sampleLast: out[out.length - 1] }, 'opportunities-timeseries daily-result');
+
+          return out;
+        }
+
+        // default: monthly buckets
+        const startMonth = new Date(start.getFullYear(), start.getMonth(), 1);
+        const endMonth = new Date(end.getFullYear(), end.getMonth(), 1);
         const months: Array<{ start: Date; end: Date; label: string }> = [];
         const cursor = new Date(startMonth.getFullYear(), startMonth.getMonth(), 1);
         const last = new Date(endMonth.getFullYear(), endMonth.getMonth(), 1);
@@ -331,11 +399,18 @@ export default function (fastify: FastifyInstance, _opts: any, done: any) {
           });
         }
 
+        // monthly branch debug
+        fastify.log.info({ granularity: 'month', monthsCount: months.length, firstMonth: months[0]?.label, lastMonth: months[months.length - 1]?.label, outLength: out.length }, 'opportunities-timeseries monthly-result');
+
         return out;
       });
 
       return reply.send(success(rows));
     } catch (err: any) {
+      // signal bad request when day range too large
+      if (String(err).includes('day range too large')) {
+        return reply.code(HttpStatus.BAD_REQUEST).send(error('day granularity range cannot exceed 31 days'));
+      }
       fastify.log.error(err);
       return reply.code(HttpStatus.INTERNAL_ERROR).send(error('Internal server error'));
     }
