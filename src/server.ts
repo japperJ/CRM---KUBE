@@ -47,9 +47,7 @@ const publicRoutes = new Set([
   '/',
   '/healthz',
   '/metrics',
-  '/documentation',
-  '/v1/users/:id',
-  '/v1/reports/dashboard'
+  '/documentation'
 ]);
 
 fastify.addHook('preHandler', async (request, reply) => {

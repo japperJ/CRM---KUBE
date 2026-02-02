@@ -14,7 +14,7 @@ const Login: React.FC = () => {
   const [formData, setFormData] = useState({
     email: '',
     password: '',
-    organizationId: '00000000-0000-0000-0000-000000000003',
+    organizationId: '00000000-0000-0000-0000-000000000001',
   });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -114,7 +114,7 @@ const Login: React.FC = () => {
 
           <div className="mt-6 text-center">
             <p className="text-sm text-gray-600 dark:text-gray-400">
-              Test credentials: <span className="font-mono">admin1@crm1.local</span> / <span className="font-mono">Admin123!</span>
+              Test credentials: <span className="font-mono">admin@crm.local</span> / <span className="font-mono">Admin123!</span>
             </p>
           </div>
         </div>
