@@ -34,7 +34,7 @@ docker build -t crm-api:latest .
 docker build -t crm-backend:latest -f backend/Dockerfile .
 
 # Frontend (nginx + built assets)
-docker build -t crm-frontend:latest -f frontend/Dockerfile .
+docker build -t crm-frontend:latest -f frontend/Dockerfile ./frontend
 ```
 
 Why this matters: earlier builds used `-f backend/Dockerfile ./backend` which prevented copying `prisma/schema.prisma` into the image; PrismaClient fails at runtime if `schema.prisma` is missing.
