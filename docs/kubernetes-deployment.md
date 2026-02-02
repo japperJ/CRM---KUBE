@@ -94,6 +94,15 @@ Create the default admin user (example):
 >   - Note: Standard Secrets use base64 encoding, not encryption. Enable [encryption at rest](https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/) or use [sealed-secrets](https://github.com/bitnami-labs/sealed-secrets) / [external-secrets](https://external-secrets.io/) for production
 > - Consider using a secret management solution (HashiCorp Vault, AWS Secrets Manager, etc.)
 > - Rotate admin credentials regularly and follow your organization's security policies
+> **⚠️ SECURITY WARNING**  
+> The example below uses a **hard-coded password (`Admin123!`)** for demonstration purposes only.  
+> **DO NOT use this password** in production, shared environments, or any non-local cluster.  
+>   
+> For production deployments:
+> - Use a **strong, unique password** (minimum 16 characters, mix of letters, numbers, symbols)
+> - Store credentials in **Kubernetes Secrets** and reference them via environment variables
+> - Consider using a **secrets manager** (e.g., HashiCorp Vault, AWS Secrets Manager, Azure Key Vault)
+> - Rotate passwords regularly and enforce multi-factor authentication where possible
 
 ```bash
 kubectl exec -it deployment/backend -- node -e "(async () => { const { PrismaClient } = await import('@prisma/client'); const bcrypt = (await import('bcryptjs')).default; const prisma = new PrismaClient(); const orgId = '00000000-0000-0000-0000-000000000001'; const email = 'admin@crm.local'; const password = 'Admin123!'; await prisma.organization.upsert({ where: { id: orgId }, update: {}, create: { id: orgId, name: 'Acme Org' } }); const hashedPassword = await bcrypt.hash(password, 10); await prisma.user.upsert({ where: { organizationId_email: { organizationId: orgId, email } }, update: { hashedPassword, role: 'admin', name: 'Admin User' }, create: { organizationId: orgId, email, hashedPassword, role: 'admin', name: 'Admin User' } }); await prisma.$disconnect(); console.log('Seeded admin:', email); })().catch((e) => { console.error(e); process.exit(1); });"
@@ -130,6 +139,7 @@ kubectl exec -it deployment/backend -- node -e "(async () => { const { PrismaCli
 Run these immediately after applying manifests to confirm the cluster, DB, and services are healthy.
 
 **Note**: These commands use the default test credentials (`Admin123!`) from the seeding example above. For non-local environments, replace the password in the curl command below with your actual admin password from the seeding step.
+> **Note:** These commands use the example admin credentials from above. See the security warning in the "Running migrations & seeding" section regarding password usage.
 
 # Wait for Postgres to become Ready
 kubectl wait --for=condition=ready pod -l app=db --timeout=300s
@@ -167,4 +177,7 @@ Expected results: health endpoints return 200 OK, `pg_isready` reports `acceptin
 
 ---
 
-If you prefer, I can also add these short snippets as comments directly inside the most critical manifests (for example in `db-statefulset.yaml` and `ingress.yaml`). ✅
+## Possible follow-ups
+- Add verification snippets as inline comments in critical manifests (`db-statefulset.yaml`, `ingress.yaml`)
+- Automate health checks with a readiness/liveness probe script
+- Document cloud-specific adaptations (EKS, GKE, AKS)
