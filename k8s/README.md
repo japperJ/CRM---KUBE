@@ -18,7 +18,9 @@ Files:
 
 Usage notes
 1. Apply resources in the order explained in `docs/kubernetes-deployment.md`.
-2. If you change container images, build with repo root as build context (important for the backend Dockerfile and prisma).
+2. If you change container images, use the correct Docker build context for each image:
+   - API and backend images: build from the repo root as the build context (required for the backend Dockerfile and Prisma).
+   - Frontend image: build from `./frontend` as the build context (the `frontend/Dockerfile` expects this).
 3. Confirm `db` is Ready before you apply API/backend/worker deployments.
 
 Debug commands
