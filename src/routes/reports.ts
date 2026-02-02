@@ -286,10 +286,8 @@ export default function (fastify: FastifyInstance, _opts: any, done: any) {
     // normalize granularity (be permissive in parsing)
     const rawGranularity = (q.granularity || '').toString().trim().toLowerCase();
     const granularity = rawGranularity === 'day' ? 'day' : 'month';
-    // expose resolved branch in logs and response header for easier diagnosis (temporary)
+    // expose resolved branch in logs for easier diagnosis (temporary)
     fastify.log.info({ rawGranularity, granularity, start: start?.toISOString?.(), end: end?.toISOString?.(), ownerId: ownerId || null }, 'opportunities-timeseries params');
-    // show chosen granularity to clients for debugging
-    reply.header('X-Timeseries-Granularity', granularity);
 
     try {
       const rows = await withOrg(orgId, async (tx: Prisma.TransactionClient) => {

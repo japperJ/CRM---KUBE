@@ -55,9 +55,20 @@ test.describe('Dashboard', () => {
   });
 
   test('should toggle to Last month daily view', async ({ loggedInPage }) => {
-    // Click the 'Last month' timeseries mode button and verify the explanatory note appears
+    // Click the 'Last month' timeseries mode button and wait for the timeseries request
     await loggedInPage.click('[data-testid="timeseries-mode-lastmonth"]');
-    await expect(loggedInPage.locator('[data-testid="timeseries-lastmonth-note"]')).toBeVisible();
+
+    // wait for network request to timeseries and assert query includes granularity=day and date-only start/end
+    const timeseriesResp = await loggedInPage.waitForResponse((resp) =>
+      resp.url().includes('/v1/reports/opportunities-timeseries') &&
+      resp.request().url().includes('granularity=day'),
+    { timeout: 15000 });
+    const reqUrl = timeseriesResp.request().url();
+    expect(/startDate=\d{4}-\d{2}-\d{2}/.test(reqUrl)).toBe(true);
+    expect(/endDate=\d{4}-\d{2}-\d{2}/.test(reqUrl)).toBe(true);
+
+    // explanatory note should NOT be visible when daily data is available
+    await expect(loggedInPage.locator('[data-testid="timeseries-lastmonth-note"]')).not.toBeVisible();
 
     // determine expected number of days in the previous calendar month
     const expectedDays = await loggedInPage.evaluate(() => {
