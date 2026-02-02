@@ -86,6 +86,14 @@ kubectl exec -it deployment/backend -- npx prisma migrate deploy
 
 Create the default admin user (example):
 
+> ⚠️ **SECURITY WARNING**: The example below uses a hard-coded password (`Admin123!`) for demonstration purposes **ONLY**. This password is suitable for local development and testing environments only. **DO NOT use this password in shared, staging, or production environments.**
+>
+> For non-local deployments:
+> - Use a **strong, unique password** (e.g., generated with `openssl rand -base64 32`)
+> - Store credentials in **Kubernetes Secrets** and inject them via environment variables
+> - Consider using a secret management solution (HashiCorp Vault, AWS Secrets Manager, etc.)
+> - Rotate admin credentials regularly and follow your organization's security policies
+
 ```bash
 kubectl exec -it deployment/backend -- node -e "(async () => { const { PrismaClient } = await import('@prisma/client'); const bcrypt = (await import('bcryptjs')).default; const prisma = new PrismaClient(); const orgId = '00000000-0000-0000-0000-000000000001'; const email = 'admin@crm.local'; const password = 'Admin123!'; await prisma.organization.upsert({ where: { id: orgId }, update: {}, create: { id: orgId, name: 'Acme Org' } }); const hashedPassword = await bcrypt.hash(password, 10); await prisma.user.upsert({ where: { organizationId_email: { organizationId: orgId, email } }, update: { hashedPassword, role: 'admin', name: 'Admin User' }, create: { organizationId: orgId, email, hashedPassword, role: 'admin', name: 'Admin User' } }); await prisma.$disconnect(); console.log('Seeded admin:', email); })().catch((e) => { console.error(e); process.exit(1); });"
 ```
@@ -96,7 +104,7 @@ kubectl exec -it deployment/backend -- node -e "(async () => { const { PrismaCli
 - Pods are Ready: `kubectl get pods -o wide`
 - DB accepts connections: `kubectl exec -it statefulset/db -- pg_isready` or `kubectl logs <db-pod>`
 - API health: `curl http://localhost/api/v1/healthz` (via Ingress)
-- Auth endpoint: `curl -X POST http://localhost/auth/login -H 'Content-Type: application/json' -d '{"email":"admin@crm.local","password":"Admin123!","organizationId":"00000000-0000-0000-0000-000000000001"}'`
+- Auth endpoint (⚠️ uses default test credentials from seeding example above): `curl -X POST http://localhost/auth/login -H 'Content-Type: application/json' -d '{"email":"admin@crm.local","password":"Admin123!","organizationId":"00000000-0000-0000-0000-000000000001"}'`
 - Check logs for container issues: `kubectl logs deployment/backend -f` and `kubectl logs statefulset/db -f`
 - Check PVCs: `kubectl get pvc` and `kubectl describe pvc db-data`
 - Pods events: `kubectl describe pod <pod-name>`
@@ -119,6 +127,8 @@ kubectl exec -it deployment/backend -- node -e "(async () => { const { PrismaCli
 
 ## Quick verification commands (copy & paste) ✅
 Run these immediately after applying manifests to confirm the cluster, DB, and services are healthy.
+
+**Note**: These commands use the default test credentials (`Admin123!`) from the seeding example above. Replace with your actual credentials in non-local environments.
 
 # Wait for Postgres to become Ready
 kubectl wait --for=condition=ready pod -l app=db --timeout=300s
