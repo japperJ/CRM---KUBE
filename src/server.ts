@@ -45,7 +45,7 @@ setupCorrelationHooks(fastify);
 // Auth middleware for protected routes
 fastify.addHook('preHandler', async (request, reply) => {
   // Skip auth for public endpoints
-  const publicPaths = ['/', '/healthz', '/metrics', '/documentation', '/v1/users/me', '/v1/users/:id', '/v1/reports/dashboard', '/v1/contacts', '/v1/companies', '/v1/opportunities', '/v1/activities'];
+  const publicPaths = ['/', '/healthz', '/metrics', '/documentation', '/v1/users/:id', '/v1/reports/dashboard', '/v1/contacts', '/v1/companies', '/v1/opportunities', '/v1/activities'];
   if (publicPaths.includes(request.url)) return;
   
   let token: string | null = null;
