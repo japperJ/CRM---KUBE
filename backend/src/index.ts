@@ -11,9 +11,17 @@ const redis = new Redis(process.env.REDIS_URL || 'redis://redis:6379');
 const PORT = Number(process.env.PORT || 4000);
 const DEBUG_AUTH = process.env.DEBUG_AUTH === '1';
 
+const isProduction = process.env.NODE_ENV === 'production';
+
 // CORS configuration - credentials true allows cookies
+// Parse CORS origins from environment or use dev defaults
+const corsOrigins = (process.env.CORS_ALLOW_ORIGINS ?? 'http://localhost:8080,http://localhost:3000,http://localhost:5173')
+  .split(',')
+  .map((origin: string) => origin.trim())
+  .filter(Boolean);
+
 app.use(cors({
-  origin: ['http://localhost:8080', 'http://localhost:3000', 'http://localhost:5173'],
+  origin: corsOrigins,
   credentials: true
 }));
 app.use(express.json());
@@ -36,7 +44,7 @@ function slugify(input: string) {
 }
 
 async function ensureSlugMappings(): Promise<void> {
-  // create mapping table if missing
+  // create mapping table if missing - safe to use Unsafe here as no user input
   await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS organization_slugs (slug text PRIMARY KEY, organization_id text NOT NULL)`);
 
   const orgs = await prisma.organization.findMany();
@@ -45,7 +53,7 @@ async function ensureSlugMappings(): Promise<void> {
     let candidate = base;
     let suffix = 0;
     while (true) {
-      // try insert; use parameterized query to avoid injection
+      // use parameterized query to avoid injection
       await prisma.$executeRaw`INSERT INTO organization_slugs (slug, organization_id) VALUES (${candidate}, ${org.id}) ON CONFLICT (slug) DO NOTHING`;
 
       const rows = await prisma.$queryRaw`SELECT organization_id FROM organization_slugs WHERE slug = ${candidate} LIMIT 1` as Array<{ organization_id: string }>;
