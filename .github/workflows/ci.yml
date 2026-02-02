@@ -124,6 +124,8 @@ jobs:
       - name: Start services with Docker
         run: |
           cp .env.example .env
+          # Override with test credentials
+          sed -i 's/your_secure_password_here/secret/g' .env
           docker compose up -d db redis
           sleep 10
 
