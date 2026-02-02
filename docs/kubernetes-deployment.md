@@ -168,4 +168,7 @@ Expected results: health endpoints return 200 OK, `pg_isready` reports `acceptin
 
 ---
 
-If you prefer, I can also add these short snippets as comments directly inside the most critical manifests (for example in `db-statefulset.yaml` and `ingress.yaml`). ✅
+## Possible follow-ups
+- Add verification snippets as inline comments in critical manifests (`db-statefulset.yaml`, `ingress.yaml`)
+- Automate health checks with a readiness/liveness probe script
+- Document cloud-specific adaptations (EKS, GKE, AKS)
