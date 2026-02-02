@@ -78,10 +78,10 @@ Result: `/api/v1/...` rewrites to `/v1/...`; `/auth/login` is routed unchanged t
 ---
 
 ## Running migrations & seeding
-After DB is Ready, run migrations from the `api` image (or a migration job):
+After DB is Ready, run migrations inside an existing `backend` pod so it uses the same environment (including `DATABASE_URL`):
 
 ```bash
-kubectl run --rm -it migrate --image=crm-api:latest -- npx prisma migrate deploy
+kubectl exec -it deployment/backend -- npx prisma migrate deploy
 ```
 
 Create the default admin user (example):
