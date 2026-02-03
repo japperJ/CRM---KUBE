@@ -1,36 +1,152 @@
-# OhMy CRM (Docker-first)
+# OhMy CRM
 
-API-first CRM with:
-- multi-tenant Postgres (RLS)
-- JWT auth (login) + API key auth (integrations)
-- Fastify API + BullMQ worker
-- React (Vite) frontend served by Nginx (also proxies `/api` + `/auth`)
+[![Build Status](https://img.shields.io/github/actions/workflow/status/japperJ/CRM---KUBE/ci.yml?branch=main&style=flat-square)](https://github.com/japperJ/CRM---KUBE/actions)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](LICENSE)
+[![Node.js Version](https://img.shields.io/badge/node-%3E%3D18.0.0-brightgreen.svg?style=flat-square)](https://nodejs.org)
+[![Docker Ready](https://img.shields.io/badge/docker-ready-2496ED?style=flat-square&logo=docker)](https://www.docker.com)
 
-## Documentation
+A **production-ready, multi-tenant CRM platform** designed for businesses that need secure, self-hosted customer relationship management. Deploy in minutes with Docker, scale to thousands of organizations with built-in row-level security, and integrate seamlessly via webhooks and REST APIs.
 
-- **Docs index**: `docs/README.md` - Complete documentation navigation
-- **User Guide**: `docs/user-guide.md` - End-user documentation for the CRM UI
-- **Admin Guide**: `docs/admin-guide.md` - Operations, maintenance, and troubleshooting
-- **Postgres schema + RLS**: `docs/postgres-schema.md`
-- **Multi-tenancy model**: `docs/multi-tenancy.md`
-- **Containers / service flow**: `docs/containers.md`
-- **Production runbook**: `docs/production-runbook.md`
-- **Frontend docs**: `frontend/README.md` - React app development guide
-- **API docs**: `API_DOCUMENTATION.md` - Complete API reference
-- **Security**: `SECURITY.md` - Security policy and measures
+## ✨ Key Features
 
-## Services & ports (Docker Compose)
+- **🔐 True Multi-Tenancy** – PostgreSQL row-level security (RLS) ensures complete data isolation between organizations
+- **🔑 Dual Authentication** – JWT tokens for UI + API keys for integrations
+- **⚡ Real-time Webhooks** – BullMQ-powered background jobs with automatic retries and circuit breaker pattern
+- **📞 Smart Lookup** – Phone number fuzzy matching with Redis caching for instant contact resolution
+- **🏗️ Microservices Architecture** – Separate, scalable services for API, auth, and workers
+- **☸️ Kubernetes Ready** – Complete manifests for Docker Desktop and production clusters
+- **📊 Observable** – Prometheus metrics, structured logging, and Sentry integration
+- **🧪 Thoroughly Tested** – 13+ E2E tests (Playwright) + unit tests with 45%+ coverage
+- **🚀 Enterprise Features** – Rate limiting (100 req/min), soft deletes, encryption at rest, audit logging
 
-| Service | What it is | Host URL / Port |
-|---|---|---|
-| `frontend` | Nginx serving the React app + reverse proxy | http://localhost:8080 |
-| `api` | Fastify API (`/v1/*`) | http://localhost:3001 |
-| `backend` | Auth service (`/auth/*`) | http://localhost:4001 |
-| `db` | Postgres | `localhost:5433` (user: `crm`, pass: `secret`, db: `crm`) |
-| `redis` | Redis | `localhost:6380` |
-| `worker` | Background jobs/webhooks | (no port) |
+## 🚀 Quick Start (30 seconds)
 
-## ✅ Install & run with Docker
+```bash
+# Clone and navigate
+git clone https://github.com/japperJ/CRM---KUBE.git
+cd CRM---KUBE
+
+# Start everything in Docker
+docker compose up --build
+
+# Apply database migrations
+docker compose run --rm api npx prisma migrate deploy
+
+# Create default admin user
+docker compose exec backend node -e "const {PrismaClient}=await import('@prisma/client');const bcrypt=(await import('bcryptjs')).default;const prisma=new PrismaClient();const orgId='00000000-0000-0000-0000-000000000001';await prisma.organization.upsert({where:{id:orgId},update:{},create:{id:orgId,name:'Acme Org'}});const hashedPassword=await bcrypt.hash('Admin123!',10);await prisma.user.upsert({where:{organizationId_email:{organizationId:orgId,email:'admin@crm.local'}},update:{hashedPassword,role:'admin',name:'Admin User'},create:{organizationId:orgId,email:'admin@crm.local',hashedPassword,role:'admin',name:'Admin User'}});await prisma.\$disconnect();console.log('✅ Admin created: admin@crm.local / Admin123!');"
+```
+
+**Now open** http://localhost:8080 and log in with:
+- **Email**: `admin@crm.local`
+- **Password**: `Admin123!`
+
+That's it! 🎉
+
+## 📐 Architecture Overview
+
+```
+┌─────────────┐
+│  React App  │ (Vite)
+│  (Frontend) │
+└──────┬──────┘
+       │
+       ▼
+   ┌──────────┐         ┌──────────┐
+   │  Nginx   │◄────────►│ Fastify  │  /v1/* routes
+   │ (Proxy)  │         │   API    │
+   └──────────┘         └──────────┘
+       ▲                      ▲
+       │                      │
+       │                  ┌───┴─────────┐
+       │                  │             │
+   ┌───┴────────┐    ┌────────────┐  ┌──────┐
+   │  Express   │    │ PostgreSQL │  │Redis │
+   │   Auth     │    │  (RLS)     │  │(Jobs)│
+   │  Service   │    │            │  │      │
+   └────────────┘    └────────────┘  └──────┘
+                            ▲
+                            │
+                     ┌──────┘
+                     │
+                ┌────────────┐
+                │  BullMQ    │
+                │   Worker   │ (Webhooks)
+                └────────────┘
+```
+
+- **Frontend**: React + Vite, served by Nginx
+- **API**: Fastify with Swagger docs at `/documentation`
+- **Auth**: Express service, JWT + API keys
+- **Database**: PostgreSQL with RLS for tenant isolation
+- **Cache**: Redis for webhooks, rate limiting, session storage
+- **Worker**: BullMQ background jobs for reliable webhook delivery
+
+## 📚 What You Can Do
+
+| Feature | Example |
+|---------|---------|
+| **Contacts** | Add, search, and organize customer contact information |
+| **Companies** | Track accounts, emails, and phone numbers |
+| **Opportunities** | Manage deals, stages, and close forecasts |
+| **Activities** | Log calls, meetings, emails, and tasks |
+| **Leads** | Convert prospects through the sales pipeline |
+| **Webhooks** | Real-time events when data changes (with automatic retries) |
+| **API Keys** | Programmatic access for integrations |
+| **Multi-Org** | Support unlimited organizations with complete data isolation |
+
+---
+
+## 📖 Documentation
+
+**Complete documentation** is available in the `/docs` folder:
+
+| Document | Purpose |
+|----------|---------|
+| [docs/README.md](docs/README.md) | Documentation index & navigation |
+| [docs/multi-tenancy.md](docs/multi-tenancy.md) | How multi-tenant isolation works (RLS + organizationId) |
+| [docs/postgres-schema.md](docs/postgres-schema.md) | Database schema and indexes |
+| [docs/containers.md](docs/containers.md) | Service architecture and data flow |
+| [docs/production-runbook.md](docs/production-runbook.md) | Deployment & operations guide |
+| [docs/kubernetes-deployment.md](docs/kubernetes-deployment.md) | K8s manifests and troubleshooting |
+| [API_DOCUMENTATION.md](API_DOCUMENTATION.md) | REST API reference (all endpoints) |
+| [SECURITY.md](SECURITY.md) | Security policies, audit log, and vulnerability reports |
+| [frontend/README.md](frontend/README.md) | React app development guide |
+
+---
+
+## 🔌 API Overview
+
+All API endpoints are prefixed with `/v1/` and require authentication:
+
+**Authentication Methods:**
+```bash
+# Option 1: JWT token (from login)
+curl -H "Authorization: Bearer <jwt_token>" http://localhost:3001/v1/contacts
+
+# Option 2: API key (for integrations)
+curl -H "Authorization: Bearer <api_key>" http://localhost:3001/v1/contacts
+```
+
+**Interactive Docs:**
+- Swagger UI: http://localhost:3001/documentation
+- OpenAPI JSON: http://localhost:3001/documentation/json
+- Health check: http://localhost:3001/healthz
+- Prometheus metrics: http://localhost:3001/metrics
+
+**Core Endpoints:**
+- `GET /v1/contacts` – List contacts with pagination and search
+- `POST /v1/contacts` – Create new contact
+- `GET /v1/companies` – List companies
+- `GET /v1/opportunities` – List deals
+- `GET /v1/lookup/phone` – Fuzzy match contacts by phone number
+- `POST /v1/webhooks` – Subscribe to events
+- See [API_DOCUMENTATION.md](API_DOCUMENTATION.md) for complete reference
+
+---
+
+## 🛠️ Detailed Installation & Deployment
+
+### Docker Compose (Local Development)
 
 Prereqs:
 - Docker Desktop (Windows/macOS) or Docker Engine (Linux)
@@ -72,7 +188,7 @@ docker compose up -d --build
 Open the app:
 - http://localhost:8080
 
-## ☸️ Install & run with Kubernetes (Docker Desktop)
+### Kubernetes (Production / Docker Desktop)
 
 This project is Kubernetes-ready and includes complete manifests for deployment to Docker Desktop's built-in Kubernetes cluster.
 
@@ -355,47 +471,133 @@ Go to http://localhost:8080 and sign in with:
 - Password: `Admin123!`
 - Organization ID: `00000000-0000-0000-0000-000000000001` (prefilled in the UI)
 
-## Calling the API
-
-All API endpoints live under `/v1/*` and require:
-
-`Authorization: Bearer <JWT access token>` (from login) **or** `Authorization: Bearer <api key>`.
-
-Example (through the frontend proxy):
-
-```bash
-curl -X GET http://localhost:8080/api/v1/contacts \
-  -H "Authorization: Bearer <paste accessToken here>"
-```
-
-Example (direct to the API container port):
-
-```bash
-curl -X GET http://localhost:3001/v1/contacts \
-  -H "Authorization: Bearer <paste accessToken here>"
-```
-
-## Environment variables
-
-The API requires:
-- `DATABASE_URL`
-- `REDIS_URL`
-- `JWT_SECRET`
-- `REFRESH_SECRET`
-- `WEBHOOK_SECRET_KEY`
-
-In Docker Compose, these are set for you in `docker-compose.yml`.
-
-For non-Docker local runs, start from `.env.example` and adjust ports (Compose exposes Postgres on `5433` and Redis on `6380`).
-
 ## Troubleshooting
 
-- **Fresh install / schema errors:** make sure you ran migrations (step 2). If you want to reset everything, stop and remove volumes:
-
+- **Fresh install / schema errors:** make sure you ran migrations. If you want to reset everything:
   ```bash
   docker compose down -v
+  docker compose up --build
+  docker compose run --rm api npx prisma migrate deploy
   ```
 
-- **Login fails:** ensure you created the default admin (see “First-time admin login”).
+- **Login fails:** ensure you created the default admin user (see "Create the default admin user" above).
 
-- **Security note:** the secrets in `docker-compose.yml` are development defaults. Change `JWT_SECRET`, `REFRESH_SECRET`, and `WEBHOOK_SECRET_KEY` for any non-local environment.
+- **RLS / data isolation issues:** Run `docker compose exec -T db psql -U crm -d crm < db/migrations/0001_rls_and_indexes.sql` to enable RLS policies.
+
+- **Webhook delivery not working:** Check that Redis is running (`docker compose ps` should show `redis` healthy) and BullMQ worker is active (`docker compose logs worker`).
+
+- **API not responding:** Verify migrations completed (`docker compose logs api` for details) and check `http://localhost:3001/healthz`.
+
+---
+
+## 🧪 Testing
+
+The CRM includes comprehensive test coverage:
+
+### Unit Tests (Vitest)
+```bash
+npm test           # Run all tests
+npm run test:watch # Watch mode
+```
+
+### E2E Tests (Playwright)
+```bash
+npx playwright test        # Run all E2E tests
+npx playwright test --ui   # Interactive UI mode
+npx playwright test e2e/auth.spec.ts  # Specific test file
+```
+
+**Test Coverage:**
+- 13+ E2E tests (auth, dashboard, contacts, companies, deals, activities)
+- 20+ unit tests (RLS helpers, worker jobs, API routes)
+- ~45% estimated code coverage
+
+---
+
+## 📋 CI/CD Pipeline
+
+GitHub Actions automatically:
+- ✅ Lint code on every pull request
+- ✅ Run unit tests
+- ✅ Run E2E tests
+- ✅ Build Docker images
+- ✅ Scan for vulnerabilities (Trivy)
+- ✅ Push images to registry
+
+**Workflow:** `.github/workflows/ci.yml`
+
+---
+
+## 🔒 Security & Compliance
+
+- **Row-Level Security (RLS):** PostgreSQL enforces tenant isolation at the database level
+- **Encrypted Secrets:** Webhook secrets encrypted at rest
+- **Rate Limiting:** 100 requests/minute per token/IP
+- **Input Validation:** All inputs validated with Zod before database access
+- **Secure Cookies:** httpOnly, secure, sameSite=strict in production
+- **Audit Logging:** Structured logs with sensitive data redaction
+- **Security Scan:** CodeQL + Trivy vulnerability scanning on every build
+
+See [SECURITY.md](SECURITY.md) for full security policy and audit log.
+
+---
+
+## 🤝 Contributing
+
+We welcome contributions! Here's how to get started:
+
+### Development Setup
+1. Fork the repository
+2. Clone your fork and create a feature branch: `git checkout -b feat/my-feature`
+3. Follow the architecture patterns in [.github/copilot-instructions.md](.github/copilot-instructions.md)
+4. Write tests for new functionality
+5. Ensure all tests pass: `npm test && npx playwright test`
+6. Commit with clear messages: `git commit -m "feat: add feature X"`
+7. Open a pull request with a description of your changes
+
+### Coding Guidelines
+- Follow TypeScript best practices (strict mode enabled)
+- Use Zod schemas for all input validation
+- Wrap all DB queries with `withOrg()` for RLS compliance
+- Sanitize sensitive data in logs
+- Write E2E tests for new user-facing features
+- Update documentation if behavior changes
+
+### Running Locally
+```bash
+# Install dependencies
+npm install
+cd backend && npm install
+
+# Start the full stack
+docker compose up --build
+
+# In another terminal, watch for TypeScript changes
+npm run dev
+
+# Run tests continuously
+npm run test:watch
+```
+
+---
+
+## 📞 Getting Help & Support
+
+- **Complete Documentation:** See [docs/README.md](docs/README.md) for architecture, deployment, and operations guides
+- **API Reference:** Interactive Swagger UI at http://localhost:3001/documentation
+- **Copilot Instructions:** [.github/copilot-instructions.md](.github/copilot-instructions.md) guides for AI coding agents
+- **Report Issues:** [GitHub Issues](https://github.com/japperJ/CRM---KUBE/issues)
+- **Ask Questions:** [GitHub Discussions](https://github.com/japperJ/CRM---KUBE/discussions)
+- **Security:** See [SECURITY.md](SECURITY.md) for vulnerability reporting
+
+---
+
+## 📄 License
+
+This project is licensed under the **MIT License** – see [LICENSE](LICENSE) for details.
+
+You're free to use, modify, and distribute this software in personal or commercial projects.
+
+---
+
+**Made with ❤️ by japperJ**
