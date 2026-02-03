@@ -33,7 +33,7 @@
     "axios": "^1.13.4",
     "bcrypt": "5.1.0",
     "bullmq": "^1.91.1",
-    "fastify": "^5.7.2",
+    "fastify": "^5.7.3",
     "ioredis": "^5.9.2",
     "jsonwebtoken": "^9.0.3",
     "libphonenumber-js": "^1.12.35",
