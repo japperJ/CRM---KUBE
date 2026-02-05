@@ -124,7 +124,9 @@ jobs:
       - name: Start services with Docker
         run: |
           cp .env.example .env
-          docker-compose up -d db redis
+          # Override with test credentials
+          sed -i 's/your_secure_password_here/secret/g' .env
+          docker compose up -d db redis
           sleep 10
 
       - name: Run migrations
@@ -136,7 +138,7 @@ jobs:
         env:
           DATABASE_URL: postgres://crm:secret@localhost:5433/crm
         run: |
-          docker-compose exec -T backend node -e "
+          docker compose exec -T backend node -e "
           (async () => {
             const { PrismaClient } = await import('@prisma/client');
             const bcrypt = (await import('bcryptjs')).default;
@@ -165,7 +167,7 @@ jobs:
 
       - name: Stop services
         if: always()
-        run: docker-compose down
+        run: docker compose down
 
   # =============================================================================
   # Build & Push Docker Images
